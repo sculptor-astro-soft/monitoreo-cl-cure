@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tendencias — Calidad de cielo</title>
+<link rel="stylesheet" href="assets/estilo.css?v=915e6dd36851efa4c59caa5ae77088b78bca277b">
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="assets/comun.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/graficos.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/tendencias.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<style>
+  #tabla-loc th, #tabla-dep th { cursor: pointer; user-select: none; }
+  #tabla-loc tbody tr { cursor: pointer; }
+  #tabla-loc tbody tr:hover, #tabla-loc tbody tr.sel { background: #f1ecf8; }
+  .sube { color: #b2182b; font-weight: 600; } .baja { color: #2166ac; font-weight: 600; } .ns { color: #8a8f99; }
+  .filtros { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; margin: .5rem 0; }
+  .filtros select, .filtros input { width: auto; }
+</style>
+</head>
+<body>
+<main id="contenido"><p>Cargando…</p></main>
+<script>
+cabecera("tendencias"); pie();
+(async () => {
+  const main = document.getElementById("contenido");
+  let info;
+  try { info = await cargarJSON(`${CONFIG.datos}/tendencias/indice.json`); }
+  catch (_) {
+    main.innerHTML = `<h1>Cómo cambia la luz artificial</h1><div class="estado info">Todavía no hay datos satelitales mensuales.
+      Se generan automáticamente a partir de NASA Black Marble (VNP46A3) una vez configurada la descarga.</div>`;
+    return;
+  }
+  const series = await cargarJSON(`${CONFIG.datos}/tendencias/series_unidades.json`);
+  const celda = (a) => {
+    if (!a?.suficiente) return `<td class="num ns">—</td><td class="ns">datos insuficientes</td>`;
+    const cls = !a.significativa ? "ns" : a.tendencia_pct_anual > 0 ? "sube" : "baja";
+    const q = a.quiebre ? `desde ${a.quiebre.fecha}: ${pctTxt(a.quiebre.antes_pct_anual)} → ${pctTxt(a.quiebre.despues_pct_anual)}` : "";
+    return `<td class="num ${cls}">${pctTxt(a.tendencia_pct_anual)}${a.significativa ? "" : "*"}</td><td>${q}</td>`;
+  };
+  const u = info.uruguay;
+  main.innerHTML = `<h1>Cómo cambia la luz artificial</h1>
+    <p class="sub">Luz emitida hacia el cielo vista por el satélite VIIRS, mes a mes, de ${mesTxt(info.desde)} a ${mesTxt(info.hasta)} (${info.meses} meses con datos).</p>
+    ${serieAlDia(u) ? "" : `<div class="estado info">La serie mensual todavía está incompleta: llega hasta ${mesTxt(info.hasta)} y la descarga continúa cada semana.
+      Hasta que esté al día, las tendencias describen sólo ese período y no la situación actual.</div>`}
+    <div class="explica">${fraseTendencia(u, "La luz artificial total de Uruguay")}
+      Las localidades que más crecen o que cambiaron de ritmo son las primeras candidatas a revisar su alumbrado.
+      En el <a href="index.html">mapa</a> está la capa <i>Tendencia de la luz</i> con el cambio píxel a píxel.</div>
+    <h2>Uruguay</h2><div class="grafico" id="g-uy"></div>
+    <h2>Por departamento</h2>
+    <table id="tabla-dep"><thead><tr><th>Departamento</th><th class="num">Tendencia (por año)</th><th>Cambio de ritmo</th><th class="num">Último año vs. anterior</th></tr></thead>
+    <tbody>${info.departamentos.map((d) => `<tr data-n="${esc(d.nombre)}"><td>${esc(d.nombre)}</td>${celda(d)}<td class="num">${d.ultimo_anio_pct != null ? pctTxt(d.ultimo_anio_pct) : "—"}</td></tr>`).join("")}</tbody></table>
+    <h2>Por localidad</h2>
+    <div class="filtros"><label>Departamento <select id="f-dep"><option value="">todos</option>
+      ${[...new Set(info.localidades.map((l) => l.departamento).filter(Boolean))].sort().map((d) => `<option>${esc(d)}</option>`).join("")}</select></label>
+      <label><input type="checkbox" id="f-q"> sólo con cambio de ritmo</label></div>
+    <div class="dos">
+      <div><table id="tabla-loc"><thead><tr><th data-k="nombre">Localidad</th><th data-k="tendencia_pct_anual" class="num">Tendencia</th><th>Cambio de ritmo</th></tr></thead><tbody></tbody></table></div>
+      <div><div id="titulo-loc" style="font-weight:600"></div><div class="grafico" id="g-loc"></div><p class="nota" id="texto-loc"></p></div>
+    </div>
+    <p class="nota">* Tendencia no significativa (p ≥ 0,05). La luz de cada localidad es la suma de los píxeles iluminados (mediana ≥ ${String(info.umbral_emision).replace(".", ",")} nW·cm⁻²·sr⁻¹)
+      más cercanos a ella que a otra localidad, dentro de 10 km. Tendencia: test estacional de Kendall y pendiente de Sen sobre el logaritmo de la serie mensual;
+      cambio de ritmo: recta quebrada aceptada por BIC. VIIRS no detecta bien la luz azul de los LED: un recambio a LED blanco puede aparecer como una baja
+      aunque el cielo empeore. <a href="fundamentos.html#tendencias">Método</a>.</p>`;
+  graficoTendencia("g-uy", u, series["Uruguay"], "Uruguay");
+  document.querySelectorAll("#tabla-dep tbody tr").forEach((tr) => tr.onclick = () => mostrar(tr.dataset.n, info.departamentos.find((d) => d.nombre === tr.dataset.n)));
+
+  let orden = { k: "tendencia_pct_anual", dir: -1 };
+  function mostrar(nombre, a) {
+    document.getElementById("titulo-loc").textContent = nombre;
+    document.getElementById("texto-loc").textContent = fraseTendencia(a, `La luz artificial de ${nombre}`);
+    if (series[nombre]) graficoTendencia("g-loc", a, series[nombre], nombre, "#c2410c", 300);
+    document.getElementById("g-loc").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  function tabla() {
+    const dep = document.getElementById("f-dep").value, sq = document.getElementById("f-q").checked;
+    const lista = info.localidades.filter((l) => l.suficiente && (!dep || l.departamento === dep) && (!sq || l.quiebre))
+      .sort((a, b) => orden.k === "nombre" ? orden.dir * a.nombre.localeCompare(b.nombre) : orden.dir * ((a[orden.k] ?? -1e9) - (b[orden.k] ?? -1e9)));
+    const tb = document.querySelector("#tabla-loc tbody");
+    tb.innerHTML = lista.map((l) => `<tr data-n="${esc(l.nombre)}"><td>${esc(l.nombre)}<br><span class="nota">${esc(l.departamento || "")}</span></td>${celda(l)}</tr>`).join("")
+      || `<tr><td colspan="3" class="nota">Sin localidades con esos filtros.</td></tr>`;
+    tb.querySelectorAll("tr[data-n]").forEach((tr) => tr.onclick = () => {
+      tb.querySelectorAll("tr").forEach((x) => x.classList.remove("sel")); tr.classList.add("sel");
+      mostrar(tr.dataset.n, info.localidades.find((l) => l.nombre === tr.dataset.n));
+    });
+    if (lista.length && !document.getElementById("titulo-loc").textContent) { tb.querySelector("tr").classList.add("sel"); mostrar(lista[0].nombre, lista[0]); }
+  }
+  document.querySelectorAll("#tabla-loc th[data-k]").forEach((th) => th.onclick = () => {
+    orden = { k: th.dataset.k, dir: orden.k === th.dataset.k ? -orden.dir : (th.dataset.k === "nombre" ? 1 : -1) }; tabla();
+  });
+  document.getElementById("f-dep").onchange = tabla; document.getElementById("f-q").onchange = tabla;
+  tabla();
+
+  // ---- cambios de la luz año a año (VIIRS anual)
+  let cam; try { cam = await cargarJSON(`${CONFIG.datos}/cambios/indice.json`); } catch (_) { cam = null; }
+  if (cam?.eventos) {
+    const anios = cam.anios_evaluados.slice().reverse();
+    main.insertAdjacentHTML("beforeend", `<h2 id="cambios">Cambios de la luz detectados</h2>
+      <p>Lugares donde la emisión vista por VIIRS (producto anual) cambió de forma significativa respecto de la mediana de los tres años
+      anteriores (|z| ≥ ${cam.parametros.n_sigmas} y al menos ${String(cam.parametros.delta_min_emision).replace(".", ",")} nW·cm⁻²·sr⁻¹ por celda de 1 km),
+      y el efecto que ese cambio tiene, según el modelo, sobre el brillo del cielo. Se muestran las ${cam.parametros.eventos_por_anio} fuentes con mayor cambio de cada año.
+      También están en el <a href="index.html">mapa</a> (capa <i>Cambios de la luz por año</i>).</p>
+      <div class="filtros"><label>Año <select id="c-anio">${anios.map((a) => `<option>${a}</option>`).join("")}</select></label>
+        <label>Departamento <select id="c-dep"><option value="">todos</option>${[...new Set(cam.eventos.map((e) => e.departamento))].sort().map((d) => `<option>${esc(d)}</option>`).join("")}</select></label>
+        <label><input type="checkbox" id="c-imp"> sólo con efecto en el cielo (≥ 0,1 mag)</label></div>
+      <table id="tabla-cam"><thead><tr><th>Lugar</th><th class="num">Cambio de emisión</th><th class="num">Área ≥ 0,1 mag</th><th>Bortle (km²)</th><th>Ordenanza de Rocha</th><th>Estado</th></tr></thead><tbody></tbody></table>
+      <h3>Área que cambió de clase de Bortle, por departamento</h3>
+      <p class="nota">Celdas cuyo brillo modelado cambió ≥ 0,1 mag y de clase entre la mediana de los 3 años previos y el año elegido (km²), como las matrices de transición de MapBiomas.</p>
+      <div id="trans"></div>
+      <p class="nota">Cada fila es una detección satelital propagada con un modelo: hay que verificarla en el terreno antes de sacar conclusiones.
+      VIIRS casi no ve la luz azul de los LED, así que un recambio a LED blanco puede aparecer como una disminución aunque el cielo no mejore.
+      Provisorio: último año disponible; confirmado: el cambio sigue al año siguiente. <a href="fundamentos.html#cambios">Fundamentos y criterios</a>.</p>`);
+    const tr = (l) => l.length ? l.map((t) => `${esc(t.de_a)}: ${String(t.km2).replace(".", ",")}`).join("<br>") : "—";
+    const dibujarCam = () => {
+      const a = +document.getElementById("c-anio").value, dep = document.getElementById("c-dep").value, imp = document.getElementById("c-imp").checked;
+      const l = cam.eventos.filter((e) => e.anio === a && (!dep || e.departamento === dep) && (!imp || e.impacto_km2 > 0));
+      document.querySelector("#tabla-cam tbody").innerHTML = l.map((e) => `<tr>
+        <td><a href="index.html#${e.lat},${e.lon}" title="${e.lat}, ${e.lon}">${esc(e.departamento)}</a><br><span class="nota">a ${String(e.distancia_km).replace(".", ",")} km de ${esc(e.localidad)}</span></td>
+        <td class="num ${e.delta_emision > 0 ? "sube" : "baja"}">${e.delta_emision > 0 ? "+" : "−"}${Math.abs(e.delta_emision)} nW<br><span class="nota">${e.delta_pct == null ? "fuente nueva" : (e.delta_pct > 0 ? "+" : "") + e.delta_pct + " %"}</span></td>
+        <td class="num">${String(e.impacto_km2).replace(".", ",")} km²</td><td>${tr(e.transiciones_bortle)}</td><td>${tr(e.transiciones_ordenanza || [])}</td>
+        <td>${esc(e.estado)}</td></tr>`).join("") || `<tr><td colspan="6" class="nota">Sin cambios con esos filtros.</td></tr>`;
+      const t = cam.transiciones[a] || {};
+      const pares = [...new Set(Object.values(t).flatMap((x) => Object.keys(x)))].sort((x, y) => x.localeCompare(y, "es", { numeric: true }));
+      document.getElementById("trans").innerHTML = pares.length ? `<div style="overflow-x:auto"><table class="compacta"><thead><tr><th>Departamento</th>${pares.map((p) => `<th class="num">${esc(p)}</th>`).join("")}</tr></thead>
+        <tbody>${Object.entries(t).map(([d, v]) => `<tr><td>${esc(d)}</td>${pares.map((p) => `<td class="num">${v[p] != null ? String(v[p]).replace(".", ",") : ""}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+        : '<p class="nota">Sin cambios de clase ese año.</p>';
+    };
+    ["c-anio", "c-dep", "c-imp"].forEach((i) => document.getElementById(i).onchange = dibujarCam);
+    dibujarCam();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fundamentos — Calidad de cielo</title>
+<link rel="stylesheet" href="assets/estilo.css?v=915e6dd36851efa4c59caa5ae77088b78bca277b">
+<script src="assets/comun.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script>
+  window.MathJax = { tex: { inlineMath: [["\\(", "\\)"]], displayMath: [["\\[", "\\]"]] }, svg: { fontCache: "global" } };
+</script>
+<script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+<style>
+  main.fund { max-width: 900px; }
+  .fund h2 { margin-top: 2.2rem; border-top: 1px solid #dde2ea; padding-top: 1rem; }
+  .fund .ec { overflow-x: auto; margin: .6rem 0; }
+  .nivel { display: inline-block; font-size: .72rem; font-weight: 600; padding: .05rem .45rem; border-radius: 10px; vertical-align: 1px; }
+  .nivel.medido { background: #dff3e4; color: #1e6b33; }
+  .nivel.literatura { background: #e3ecfa; color: #24466e; }
+  .nivel.supuesto { background: #fdf0d8; color: #8a5a00; }
+  .nivel.convencion { background: #eee; color: #444; }
+  .fund table td, .fund table th { vertical-align: top; }
+  .fund ol.refs li { margin-bottom: .45rem; font-size: .9rem; }
+  .fund .indice-fund { columns: 2; font-size: .92rem; }
+  @media (max-width: 700px) { .fund .indice-fund { columns: 1; } }
+</style>
+</head>
+<body>
+<main class="fund">
+<h1>Fundamentos, ecuaciones y referencias</h1>
+<p class="sub">Qué se calcula en esta plataforma, con qué ecuaciones, con qué respaldo bibliográfico y con qué límites.
+Versión del criterio: la vigente en <code>criterio.yaml</code>; el código está en <code>pipeline/</code>.</p>
+
+<div class="explica">
+<b>Cómo leer esta página.</b> Cada resultado lleva una etiqueta según de dónde sale:
+<span class="nivel medido">medido</span> lo registra un instrumento;
+<span class="nivel literatura">literatura</span> método o valor publicado y citado;
+<span class="nivel convencion">convención</span> elección estándar sin una única respuesta correcta;
+<span class="nivel supuesto">supuesto</span> valor elegido por nosotros que todavía no fue validado con datos locales.
+Para cualquier uso con consecuencias (informes técnicos, reclamos, controles de la ordenanza) la evidencia primaria son las
+<b>mediciones en tierra</b>; los mapas y alertas modelados sirven para orientar dónde medir.
+</div>
+
+<h3>Contenido</h3>
+<ol class="indice-fund">
+  <li><a href="#resumen">Qué es medición y qué es modelo</a></li>
+  <li><a href="#unidades">Magnitudes y unidades</a></li>
+  <li><a href="#sqm">Del registro del SQM al valor representativo</a></li>
+  <li><a href="#escalas">Escalas: Bortle y ordenanza de Rocha</a></li>
+  <li><a href="#viirs">Datos satelitales VIIRS</a></li>
+  <li><a href="#modelo">Modelo de brillo del cielo</a></li>
+  <li><a href="#validacion">Validación del modelo</a></li>
+  <li><a href="#aportes">Origen de la luz (aportes)</a></li>
+  <li><a href="#tendencias">Tendencias mensuales</a></li>
+  <li><a href="#cambios">Detección de cambios y alertas</a></li>
+  <li><a href="#afirmar">Qué se puede afirmar con estos datos</a></li>
+  <li><a href="#refs">Referencias</a></li>
+</ol>
+
+<h2 id="resumen">1. Qué es medición y qué es modelo</h2>
+<table>
+  <thead><tr><th>Resultado</th><th>Origen</th><th>Confianza</th></tr></thead>
+  <tbody>
+  <tr><td>Brillo del cielo en un sitio con fotómetro (mag/arcsec²)</td><td><span class="nivel medido">medido</span> SQM, con filtros documentados (§3)</td><td>Alta: ±0,1 mag típico del instrumento, más la incertidumbre del criterio de selección</td></tr>
+  <tr><td>Clase de Bortle y categoría de la ordenanza en un sitio medido</td><td><span class="nivel convencion">convención</span> aplicada a un valor medido</td><td>La de la medición; cerca de un límite de clase, la clase es incierta</td></tr>
+  <tr><td>Radiancia satelital (nW·cm⁻²·sr⁻¹)</td><td><span class="nivel medido">medido</span> VIIRS, producto NASA</td><td>Alta para luz de sodio; baja para LED blanco (ver §5)</td></tr>
+  <tr><td>Mapa de brillo, Bortle y ordenanza entre los sitios</td><td><span class="nivel literatura">literatura</span> (método) + <span class="nivel supuesto">supuesto</span> (parámetros)</td><td>Orientativa; error de validación actual en §7</td></tr>
+  <tr><td>Porcentaje de aporte de cada localidad</td><td><span class="nivel literatura">literatura</span> + <span class="nivel supuesto">supuesto</span></td><td>Buena para ordenar las fuentes; los porcentajes dependen de la ley de propagación</td></tr>
+  <tr><td>Tendencias y cambios de la luz emitida</td><td><span class="nivel medido">medido</span> VIIRS + estadística publicada</td><td>Buena para detectar cambios; no ve recambios a LED</td></tr>
+  <tr><td>Efecto de esos cambios sobre el cielo</td><td>modelo, igual que el mapa</td><td>Orientativa: verificar en el terreno</td></tr>
+  </tbody>
+</table>
+
+<h2 id="unidades">2. Magnitudes y unidades</h2>
+<p>El brillo del cielo se expresa en magnitudes por segundo de arco cuadrado (mag/arcsec²), una escala logarítmica e invertida:
+un valor <i>mayor</i> es un cielo <i>más oscuro</i>, y 1 mag de diferencia es un factor 2,512 en brillo.
+Los fotómetros SQM miden en una banda propia, parecida pero no idéntica a la banda V de Johnson.</p>
+<p><b>Cielo natural de referencia</b> <span class="nivel literatura">literatura</span>. Sin Luna, lejos de la Vía Láctea y de la luz zodiacal,
+el fondo natural en el cenit es de unas 22 mag/arcsec² en banda V; el atlas mundial de brillo artificial adopta 22,0 mag/arcsec²
+(174 µcd/m²) como valor típico [Falchi et al. 2016]. Usamos \(m_{\rm nat} = 22{,}0\).</p>
+<div class="ec">\[ \frac{B_{\rm art}}{B_{\rm nat}} = 10^{-0{,}4\,(m - m_{\rm nat})} - 1 \qquad\qquad L\,[\mu{\rm cd/m^2}] \approx 1{,}08\times10^{11}\;10^{-0{,}4\,m} \]</div>
+<p class="nota">La primera expresión da cuánto supera el brillo artificial al natural (por ejemplo, 21,0 mag/arcsec² equivale a un brillo artificial
+1,5 veces el natural). La conversión a luminancia es aproximada porque la banda del SQM no es la fotópica; da 171 µcd/m² para 22,0, del orden
+del valor del atlas.</p>
+
+<h2 id="sqm">3. Del registro del SQM al valor representativo</h2>
+<p>Un SQM autónomo registra cada pocos minutos durante semanas. Se usan sólo las lecturas que representan el cielo de fondo:</p>
+<ol>
+  <li><b>Limpieza</b> <span class="nivel convencion">convención</span>: voltaje ≥ 3,3 V, valores entre 4 y 25 mag/arcsec², temperatura plausible, fechas válidas
+  (con corrección del reloj del registrador a partir de la hora de colocación de las pilas y verificación independiente por los crepúsculos).</li>
+  <li><b>Noche astronómica y sin Luna</b> <span class="nivel literatura">literatura</span>: Sol a más de 18° bajo el horizonte y Luna a más de 10°
+  bajo el horizonte. Bará et al. (2021) usan criterios del mismo tipo (Sol bajo −18°, Luna bajo −5°).</li>
+  <li><b>Cielo despejado</b> <span class="nivel convencion">convención</span>: en una ventana móvil de 19 lecturas (±45 min) se ajusta una recta;
+  si la suma de residuos cuadráticos \(\chi^2\) supera 0,009 la lectura se descarta como nublada. Es el criterio del cuaderno SQM_EEF (Grauer, Falco)
+  usado por el equipo; las nubes producen fluctuaciones rápidas que una noche despejada no tiene.</li>
+  <li><b>Techo</b> <span class="nivel supuesto">supuesto</span>: se descartan lecturas más oscuras que 22,3 mag/arcsec², que en este entorno sólo pueden deberse a
+  nubes muy oscuras, rocío, suciedad u obstrucciones del sensor.</li>
+</ol>
+<p><b>Valor representativo</b> <span class="nivel convencion">convención</span>. Sobre las lecturas útiles, tras un recorte iterativo a 3σ, se informa la
+<i>envolvente oscura</i>:</p>
+<div class="ec">\[ m_{\rm rep} = \bar m + 1\,\sigma_m \]</div>
+<p>Se eligió para no subestimar la oscuridad del sitio: las nubes tenues, el aerosol y la Vía Láctea alta sólo pueden aclarar el cielo,
+por lo que la distribución tiene una cola hacia valores brillantes. También se informa la moda. Otros trabajos usan la media de los valores dentro
+del ancho a media altura del pico de noches despejadas, \(m_{\rm FWHM}\) [Bará et al. 2021]; ambos indicadores apuntan a lo mismo y en sitios oscuros
+suelen diferir en pocas centésimas, pero <b>no son idénticos</b>: al comparar con otras redes conviene usar el mismo indicador.</p>
+
+<h2 id="escalas">4. Escalas: Bortle y ordenanza de Rocha</h2>
+<p><b>Escala de Bortle</b> <span class="nivel convencion">convención</span>. Es una escala <i>visual</i> de nueve clases publicada por J. E. Bortle en
+<i>Sky &amp; Telescope</i> (febrero de 2001), definida por lo que se ve a simple vista, no por un valor de brillo. Las equivalencias con mag/arcsec²
+varían según la fuente; usamos la tabla de Martínez-Ledesma et al. (2019, fig. 1), corrigiendo la clase 5 a 20,10–19,10 por continuidad.
+Por eso la clase de Bortle se presenta siempre como <i>orientativa</i>.</p>
+<p><b>Ordenanza de Rocha</b> <span class="nivel convencion">convención normativa</span>: Excelente ≥ 21, Muy buena 20–21, Buena 19–20, Regular &lt; 19 mag/arcsec²
+(art. 3). Estos umbrales son los de la norma; la plataforma sólo los aplica. <a href="ordenanza.html">Resumen de la ordenanza</a>.</p>
+
+<h2 id="viirs">5. Datos satelitales VIIRS</h2>
+<p>Se usa la colección 2 de NASA Black Marble [Román et al. 2018], derivada de la banda día/noche del instrumento VIIRS: el producto anual VNP46A4 y el
+mensual VNP46A3, campo <code>AllAngle_Composite_Snow_Free</code>, a 15″ (≈ 460 m), corregidos por la luz de la Luna, la atmósfera y la vegetación.
+En el mensual sólo se conservan los píxeles de calidad 0 y 1 (no los interpolados). <span class="nivel medido">medido</span></p>
+<p><b>Limitación central</b>. La banda de VIIRS cubre aproximadamente de 500 a 900 nm y es casi ciega a la luz azul de los LED blancos.
+Kyba et al. (2017) encontraron con VIIRS un aumento global del área iluminada de 2,2 % anual entre 2012 y 2016, y advierten que la medición
+no incluye bien los LED; con observaciones visuales de ciudadanos, Kyba et al. (2023) estiman que el brillo del cielo aumentó entre 7 y 10 % por año
+entre 2011 y 2022, mucho más de lo que muestra el satélite. En consecuencia: <b>un recambio de luminarias de sodio por LED blanco puede figurar como una
+baja de la radiancia aunque el cielo empeore</b>, y los aumentos que muestra VIIRS son, en general, una cota inferior.</p>
+
+<h2 id="modelo">6. Modelo de brillo del cielo</h2>
+<p><b>Principio</b> <span class="nivel literatura">literatura</span>. A los niveles de luz del alumbrado exterior la propagación en la atmósfera es,
+a todos los efectos prácticos, lineal: cada porción del territorio aporta al brillo del cielo de un sitio en proporción a su emisión, con una constante que
+depende de la distancia y de las condiciones de la atmósfera y de emisión [Bará et al. 2021; Cinzano y Falchi 2012]. Esa constante en función de la distancia es la
+<i>función de dispersión puntual</i> (PSF) de la contaminación lumínica.</p>
+<p><b>Emisión.</b> Para cada celda \(i\) de ~1 km se toma la radiancia VIIRS anual \(R_i\) y se descuenta un piso natural:</p>
+<div class="ec">\[ E_i = \begin{cases} R_i - 0{,}1 & R_i \ge 0{,}5\ {\rm nW\,cm^{-2}\,sr^{-1}} \\ 0 & R_i < 0{,}5 \end{cases} \]</div>
+<p class="nota">0,1 nW·cm⁻²·sr⁻¹ como componente natural <span class="nivel supuesto">supuesto</span> (umbral tomado de la tesis de Reichmann, basado en un sitio sin luz artificial, el Salar de Uyuni);
+0,5 como umbral de ruido <span class="nivel supuesto">supuesto</span>.</p>
+<p><b>Propagación.</b></p>
+<div class="ec">\[ S(\mathbf x) = \sum_i E_i\, K\!\left(\lVert\mathbf x - \mathbf x_i\rVert\right), \qquad
+K(d) = \left(d^2 + d_0^2\right)^{-\alpha/2}\, e^{-d/\lambda}, \quad d \le d_{\max} \]</div>
+<p>La suma se calcula como una convolución con FFT. El exponente \(\alpha = 2{,}5\) proviene de la relación empírica de Walker entre población de una ciudad
+y distancia a la que aclara el cielo en una cantidad fija, \(P \propto D^{2,5}\) [Walker 1977; Garstang, revisión en IAU Colloquium], que equivale a un brillo que
+decae como \(D^{-2,5}\) <span class="nivel literatura">literatura</span>. Los demás parámetros son <span class="nivel supuesto">supuestos</span>:</p>
+<table class="compacta">
+  <thead><tr><th>Parámetro</th><th>Valor</th><th>Función</th><th>Estado</th></tr></thead>
+  <tbody>
+  <tr><td>\(\alpha\)</td><td>2,5</td><td>pendiente de la ley de distancia</td><td><span class="nivel literatura">Walker 1977</span></td></tr>
+  <tr><td>\(d_0\)</td><td>0,5 km</td><td>evita la divergencia en \(d=0\) (tamaño de celda)</td><td><span class="nivel supuesto">numérico</span></td></tr>
+  <tr><td>\(\lambda\)</td><td>120 km</td><td>atenuación a gran distancia (extinción, curvatura terrestre)</td><td><span class="nivel supuesto">supuesto</span></td></tr>
+  <tr><td>\(d_{\max}\)</td><td>200 km</td><td>alcance considerado</td><td><span class="nivel supuesto">supuesto</span>; Puro Coa et al. (2025) usan un área de estudio de 200 km</td></tr>
+  </tbody>
+</table>
+<p><b>Diferencia con los trabajos de referencia.</b> Bará et al. (2021) usan la PSF de Cinzano y Falchi (2012), calculada resolviendo la transferencia
+radiativa con modelos de Garstang extendidos [Garstang 1986; Cinzano y Falchi 2012] para una atmósfera estándar. Nuestra ley de Walker con
+corte exponencial es una aproximación más simple de esa PSF; reemplazarla por la de Cinzano y Falchi es la mejora prioritaria del modelo.</p>
+<p><b>Calibración con los fotómetros</b> <span class="nivel medido">medido</span>. El brillo total es el natural más el artificial, \(B = B_{\rm nat}(1 + kS)\), de donde</p>
+<div class="ec">\[ m(\mathbf x) = m_{\rm nat} - 2{,}5\,\log_{10}\!\big(1 + k\,S(\mathbf x)\big), \qquad
+k = \operatorname*{mediana}_j \frac{10^{-0{,}4\,(m_j - m_{\rm nat})} - 1}{S(\mathbf x_j)} \]</div>
+<p>donde \(m_j\) es el valor representativo medido en la estación \(j\). La mediana hace que una estación anómala no domine la calibración.</p>
+<p><b>Corrección local.</b> El residuo de cada estación, \(r_j = m_j - m(\mathbf x_j)\), se reparte en su entorno:</p>
+<div class="ec">\[ m^*(\mathbf x) = m(\mathbf x) + \frac{\sum_j w_j(\mathbf x)\, r_j}{w_0 + \sum_j w_j(\mathbf x)}, \qquad
+w_j(\mathbf x) = \exp\!\left(-\frac{d_j(\mathbf x)^2}{2 s^2}\right), \quad s = 10\ {\rm km}, \; w_0 = 0{,}05 \]</div>
+<p class="nota">En una estación se recupera el 95 % de su residuo; a más de ~30 km de toda estación el mapa es el del modelo puro.
+\(s\) y \(w_0\) son <span class="nivel supuesto">supuestos</span>.</p>
+<p><b>Clasificación.</b> \(m^*\) se traduce a clase de Bortle y a categoría de la ordenanza con las tablas de §4.</p>
+
+<h2 id="validacion">7. Validación del modelo</h2>
+<p>Se valida por <i>validación cruzada dejando una afuera</i>: para cada estación se calibra y corrige el modelo con las demás, y se compara lo predicho
+en ella con lo medido. Es la medida honesta del error del mapa lejos de las estaciones.</p>
+<div id="tabla-validacion"><p class="nota">Cargando…</p></div>
+<p>Según Bará (2018), para conocer el brillo artificial en cualquier punto de una región con un error de ±0,1 mag hace falta del orden de
+<b>una medición por km²</b>. La red actual está muy lejos de esa densidad: entre las estaciones, el mapa es una estimación orientativa y no
+reemplaza una medición.</p>
+
+<h2 id="aportes">8. Origen de la luz (aportes)</h2>
+<p>Por la linealidad de §6, la fracción del brillo artificial de un sitio \(\mathbf x_0\) que aporta la celda \(i\) es</p>
+<div class="ec">\[ c_i = \frac{E_i\, K(d_{i0})}{\sum_k E_k\, K(d_{k0})} \]</div>
+<p>y se suma por localidad (celdas a menos de 8 km de su centro, asignadas a la más cercana) y por departamento; el resto se informa como
+"zona rural". También se informan los radios que acumulan el 50 % y el 90 % del aporte. Es el método de Bará et al. (2021), aplicado por municipios
+en las Islas Cíes, y por Puro Coa et al. (2025) en un parque nacional de México; Reichmann et al. lo aplicaron en Las Brujas (Canelones).
+<span class="nivel literatura">literatura</span> (método) / <span class="nivel supuesto">supuesto</span> (PSF, §6). Como los porcentajes dependen de la forma
+de \(K\), conviene leerlos como un orden de importancia de las fuentes más que como valores exactos.</p>
+
+<h2 id="tendencias">9. Tendencias mensuales</h2>
+<p>Con el producto mensual VNP46A3 se arman series para cada sitio (la emisión regional ponderada por \(K\), es decir, la luz que llega a su cielo,
+y la radiancia media a menos de 1 km), para cada localidad, departamento y para Uruguay. Sobre \(y_t = \log_{10}(v_t + 0{,}1)\):</p>
+<p><b>Tendencia</b> <span class="nivel literatura">literatura</span>: test estacional de Kendall [Hirsch, Slack y Smith 1982], que compara cada mes sólo con el mismo mes
+de otros años y por eso no confunde el ciclo anual (vegetación, atmósfera) con una tendencia:</p>
+<div class="ec">\[ S = \sum_{g=1}^{12} \sum_{i\lt j} \operatorname{sgn}\!\big(y_{g,j} - y_{g,i}\big), \qquad
+Z = \frac{S - \operatorname{sgn}(S)}{\sqrt{\sum_g \operatorname{Var}(S_g)}}, \qquad
+\operatorname{Var}(S_g) = \frac{n_g(n_g-1)(2n_g+5)}{18} \]</div>
+<p>(con corrección por empates), y la pendiente de Sen estacional: la mediana de todas las pendientes entre pares del mismo mes
+[Sen 1968; Hirsch et al. 1982]. Se informa como \(100\,(10^{\hat\beta}-1)\) % por año y se considera significativa si \(p &lt; 0{,}05\).
+Hirsch et al. advierten que el test no es exacto si la serie tiene autocorrelación, que es el caso de la luz artificial: los valores de \(p\)
+deben tomarse como aproximados.</p>
+<p><b>Cambio de ritmo</b> <span class="nivel convencion">convención</span>: sobre la serie desestacionalizada se compara una recta con una recta quebrada
+continua, \(y = a + b\,t + c\,\max(0, t - t_q)\), con \(t_q\) el mes que mejor ajusta (al menos 2 años desde cada extremo). Se acepta el quiebre si el
+criterio de información bayesiano [Schwarz 1978] mejora en más de 6:</p>
+<div class="ec">\[ {\rm BIC} = n \ln\!\left(\frac{\rm SSE}{n}\right) + p \ln n, \qquad p = 2 \ \text{(recta)}, \; p = 4 \ \text{(recta quebrada, contando } t_q\text{)} \]</div>
+
+<h2 id="cambios">10. Detección de cambios y alertas</h2>
+<p>Inspirado en los mapas anuales de transición de MapBiomas [Souza et al. 2020], pero separando lo medido de lo modelado.</p>
+<p><b>(a) Fuentes que cambiaron</b> <span class="nivel medido">medido</span>. Para cada celda y año \(Y\), con \(x = \log_{10}(E + 0{,}5)\):</p>
+<div class="ec">\[ \Delta = x_Y - \operatorname{mediana}(x_{Y-3}, x_{Y-2}, x_{Y-1}), \qquad
+\hat\sigma_a = \frac{1{,}4826\,\operatorname{MAD}(x_{i+1} - x_i)}{\sqrt 2}, \qquad
+z = \frac{\Delta}{\max\!\left(\hat\sigma_a\sqrt{1 + \pi/6},\; 0{,}03\right)} \]</div>
+<p>La variabilidad interanual \(\hat\sigma_a\) se estima con la desviación absoluta mediana, robusta frente a años anómalos; el factor 1,4826 la hace consistente
+con la desviación estándar en datos normales [Rousseeuw y Croux 1993]. El factor \(\sqrt{1+\pi/6}\) incorpora la incertidumbre de la base (la varianza de la
+mediana de \(n\) valores es asintóticamente \(\pi\sigma^2/(2n)\); para \(n=3\) el valor exacto es algo menor, por lo que el criterio es conservador).
+Una celda cambió si \(|z| \ge 3\) y su emisión cambió al menos 1 nW·cm⁻²·sr⁻¹; las celdas contiguas que cambian en el mismo sentido forman una
+<i>fuente que cambió</i>. Es <b>confirmada</b> si al año siguiente sigue apartada de la base en el mismo sentido; <b>provisoria</b> si es el último año.</p>
+<p><b>(b) Efecto sobre el cielo</b> (modelo de §6). El cambio de emisión de esa fuente se propaga con \(K\) y se suma al cielo de referencia; se informa el área
+donde el brillo cambia en 0,1 mag o más (la precisión típica de un SQM), el área que además cambia de clase de Bortle o de categoría de la ordenanza, y el
+cambio esperado en cada sitio de medición. Exigir 0,1 mag evita contar como "cambio de clase" variaciones ínfimas en zonas que están justo en un límite.</p>
+<p><b>Alertas.</b> Se abre un aviso para el equipo cuando una fuente del último año (o recién confirmada) afecta al menos 10 km² con un cambio de 0,1 mag, cambia
+la categoría de la ordenanza en algún lugar, o cambia en 0,05 mag o más el brillo esperado en un sitio de medición. Cada aviso es una hipótesis a verificar
+en el terreno, no una constatación.</p>
+
+<h2 id="afirmar">11. Qué se puede afirmar con estos datos</h2>
+<ul>
+  <li><b>Sí:</b> el valor medido por un SQM en un sitio y período, con su criterio documentado, sellado e inalterable ("lacrado"), y su clase según las tablas citadas.</li>
+  <li><b>Sí, con cautela:</b> que la emisión vista por VIIRS en un lugar cambió de forma estadísticamente significativa, sabiendo que VIIRS no ve bien los LED.</li>
+  <li><b>Como orientación:</b> el brillo en lugares sin fotómetro, la clase de Bortle o de la ordenanza que surge del mapa, los porcentajes de aporte y el efecto
+  modelado de un cambio. Antes de usarlos para una decisión, medir en el lugar.</li>
+  <li><b>Para atribuir un cambio del cielo a una obra concreta</b> hace falta un diseño antes/después con sitios de control (BACI), como el de Reichmann et al. en Las Brujas,
+  con mediciones en tierra en ambos períodos.</li>
+</ul>
+<p class="nota">Reproducibilidad: cada secuencia lacrada guarda la huella SHA-256 del archivo original, la versión del programa y el criterio usado; los datos VIIRS
+se descargan de NASA LAADS y se guardan recortados sin modificar. Ante cualquier cambio de criterio, los valores lacrados no se recalculan.</p>
+
+<h2 id="refs">12. Referencias</h2>
+<ol class="refs">
+  <li>Bará, S. (2018). Characterizing the zenithal night sky brightness in large territories: how many samples per square kilometre are needed? <i>Monthly Notices of the Royal Astronomical Society</i> 473, 4164–4173. <a href="https://doi.org/10.1093/mnras/stx2571">doi:10.1093/mnras/stx2571</a></li>
+  <li>Bará, S., Falchi, F., Lima, R. C., Pawley, M. (2021). Keeping light pollution at bay: a red-lines, target values, top-down approach. <i>Environmental Challenges</i> 5, 100212. <a href="https://arxiv.org/abs/2104.10616">arXiv:2104.10616</a></li>
+  <li>Bortle, J. E. (2001). Introducing the Bortle dark-sky scale. <i>Sky &amp; Telescope</i>, febrero de 2001.</li>
+  <li>Cinzano, P., Falchi, F. (2012). The propagation of light pollution in the atmosphere. <i>Monthly Notices of the Royal Astronomical Society</i> 427, 3337–3357. <a href="https://doi.org/10.1111/j.1365-2966.2012.21884.x">doi:10.1111/j.1365-2966.2012.21884.x</a></li>
+  <li>Falchi, F., Cinzano, P., Duriscoe, D., Kyba, C. C. M., Elvidge, C. D., et al. (2016). The new world atlas of artificial night sky brightness. <i>Science Advances</i> 2, e1600377. <a href="https://doi.org/10.1126/sciadv.1600377">doi:10.1126/sciadv.1600377</a></li>
+  <li>Garstang, R. H. Light pollution modeling. <i>International Astronomical Union Colloquium</i>, Cambridge University Press. <a href="https://doi.org/10.1017/S0252921100003705">doi:10.1017/S0252921100003705</a> (revisión; muestra que la curva de Walker equivale a \(P \propto D^{2,5}\)).</li>
+  <li>Garstang, R. H. (1986). Model for artificial night-sky illumination. <i>Publications of the Astronomical Society of the Pacific</i> 98, 364–375.</li>
+  <li>Hirsch, R. M., Slack, J. R., Smith, R. A. (1982). Techniques of trend analysis for monthly water quality data. <i>Water Resources Research</i> 18, 107–121. <a href="https://doi.org/10.1029/WR018i001p00107">doi:10.1029/WR018i001p00107</a></li>
+  <li>Kyba, C. C. M., Kuester, T., Sánchez de Miguel, A., et al. (2017). Artificially lit surface of Earth at night increasing in radiance and extent. <i>Science Advances</i> 3, e1701528. <a href="https://doi.org/10.1126/sciadv.1701528">doi:10.1126/sciadv.1701528</a></li>
+  <li>Kyba, C. C. M., Altıntaş, Y. Ö., Walker, C. E., Newhouse, M. (2023). Citizen scientists report global rapid reductions in the visibility of stars from 2011 to 2022. <i>Science</i> 379, 265–268. <a href="https://doi.org/10.1126/science.abq7781">doi:10.1126/science.abq7781</a></li>
+  <li>Martínez-Ledesma, M., Sanhueza, P., Corco, C., et al. (2019). Spectral and Zonal Restriction Justification — Review Process of DS043/2012 MMA. Informe técnico, Oficina de Protección de la Calidad del Cielo del Norte de Chile (OPCC).</li>
+  <li>Puro Coa, E., Seingier, G., Sánchez de Miguel, A., Solano-Lamphar, H. A., Ávila, F. (2025). Estimating municipal contributions to cross-border light pollution using VIIRS satellite data: a case study of a national park in Northwest Mexico. <i>Environmental Challenges</i> 18, 101073. <a href="https://doi.org/10.1016/j.envc.2024.101073">doi:10.1016/j.envc.2024.101073</a></li>
+  <li>Reichmann, F., Lagaxio, L., Sosa, A., Arim, M., Canavero, A. Evaluation of the impact of artificial light at night on the nocturnal landscape and soundscape of Las Brujas (Canelones, Uruguay). Póster, CURE – Universidad de la República.</li>
+  <li>Román, M. O., Wang, Z., Sun, Q., Kalb, V., Miller, S. D., et al. (2018). NASA's Black Marble nighttime lights product suite. <i>Remote Sensing of Environment</i> 210, 113–143. <a href="https://doi.org/10.1016/j.rse.2018.03.017">doi:10.1016/j.rse.2018.03.017</a></li>
+  <li>Rousseeuw, P. J., Croux, C. (1993). Alternatives to the median absolute deviation. <i>Journal of the American Statistical Association</i> 88, 1273–1283. <a href="https://doi.org/10.2307/2291267">doi:10.2307/2291267</a></li>
+  <li>Schwarz, G. (1978). Estimating the dimension of a model. <i>Annals of Statistics</i> 6, 461–464. <a href="https://doi.org/10.1214/aos/1176344136">doi:10.1214/aos/1176344136</a></li>
+  <li>Sen, P. K. (1968). Estimates of the regression coefficient based on Kendall's tau. <i>Journal of the American Statistical Association</i> 63, 1379–1389. <a href="https://doi.org/10.1080/01621459.1968.10480934">doi:10.1080/01621459.1968.10480934</a></li>
+  <li>Souza, C. M. Jr., Shimbo, J. Z., Rosa, M. R., et al. (2020). Reconstructing three decades of land use and land cover changes in Brazilian biomes with Landsat archive and Earth Engine. <i>Remote Sensing</i> 12, 2735. <a href="https://doi.org/10.3390/rs12172735">doi:10.3390/rs12172735</a></li>
+  <li>Walker, M. F. (1977). The effects of urban lighting on the brightness of the night sky. <i>Publications of the Astronomical Society of the Pacific</i> 89, 405–409. <a href="https://doi.org/10.1086/130142">doi:10.1086/130142</a></li>
+</ol>
+<p class="nota">Pendientes de referencia publicada: el criterio de nubes por \(\chi^2\) (cuaderno SQM_EEF de Grauer y Falco, usado por el equipo) y el piso natural de
+0,1 nW·cm⁻²·sr⁻¹ para VIIRS (tesis de Reichmann, UdelaR). Si se usan en una publicación, conviene citar la fuente original.</p>
+</main>
+<script>
+cabecera("fundamentos"); pie();
+(async () => {
+  const div = document.getElementById("tabla-validacion");
+  try {
+    const ind = await cargarIndice();
+    const m = ind.modelo;
+    if (!m?.validacion_cruzada?.length) { div.innerHTML = '<p class="nota">Todavía no hay estaciones suficientes para validar el modelo.</p>'; return; }
+    div.innerHTML = `<table class="compacta"><thead><tr><th>Estación</th><th class="num">Medido</th><th class="num">Predicho sin ella</th><th class="num">Error</th></tr></thead><tbody>
+      ${m.validacion_cruzada.map((v) => `<tr><td>${esc(v.nombre)}</td><td class="num">${fmt(v.medido)}</td><td class="num">${fmt(v.predicho)}</td><td class="num">${v.error > 0 ? "+" : ""}${fmt(v.error)}</td></tr>`).join("")}
+      </tbody></table>
+      <p>Con ${m.validacion_cruzada.length} estaciones (VIIRS ${m.anio_viirs}, \\(k = ${m.k.toPrecision(3)}\\)), el error cuadrático medio es de
+      <b>${String(m.rmse_validacion).replace(".", ",")} mag/arcsec²</b>. Error positivo: el modelo predice un cielo más oscuro que el medido.
+      ${ind.publico ? "En el sitio público sólo intervienen las estaciones con datos publicados." : ""}</p>`;
+    if (window.MathJax?.typesetPromise) MathJax.typesetPromise([div]);
+  } catch (e) { div.innerHTML = '<p class="nota">No se pudo cargar la validación.</p>'; }
+})();
+</script>
+</body>
+</html>

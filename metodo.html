@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Método — Calidad de cielo</title>
+<link rel="stylesheet" href="assets/estilo.css?v=915e6dd36851efa4c59caa5ae77088b78bca277b">
+<script src="assets/comun.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+</head>
+<body>
+<main>
+<h1>Método de procesamiento</h1>
+<p class="sub">Criterio común para obtener el brillo de cielo de fondo a partir de registros autónomos de fotómetros SQM.</p>
+<div class="estado info">Las ecuaciones completas, el respaldo bibliográfico y el estado de validación de cada cálculo están en
+<a href="fundamentos.html"><b>Fundamentos, ecuaciones y referencias</b></a>.</div>
+<div class="tarjeta">
+<ol>
+  <li><b>Lectura sin pérdida.</b> El archivo original (.dat de Unihedron o .txt del TASS) se guarda tal cual, con un identificador de secuencia único,
+    el número de serie del sensor y su huella SHA-256. Nunca se sobrescribe; las correcciones de metadatos quedan en el historial.</li>
+  <li><b>Reloj.</b> El archivo se divide en segmentos en cada encendido (registro "Init"). El primer segmento se corrige con la hora real
+    de colocación de baterías. Los segmentos posteriores conservan la corrección si el reloj siguió corriendo; si el reloj se reinició
+    (fechas en 2001 o 1899) se descartan, salvo que se cargue una hora de referencia. Como control independiente, el punto medio entre
+    el oscurecer y el aclarar se compara con la medianoche solar calculada.</li>
+  <li><b>Limpieza.</b> Se descartan lecturas con voltaje bajo, temperaturas imposibles o valores fuera de rango.</li>
+  <li><b>Filtro astronómico.</b> Sol bajo <span data-c="astronomico.sol_maximo"></span>°, Luna bajo <span data-c="astronomico.luna_maxima"></span>°.
+    También se registra la altura de la Vía Láctea: en Rocha (34° S) el centro galáctico pasa casi por el cenit en invierno y aclara el cielo
+    ~0,2 mag. Se informan ambos valores, con y sin Vía Láctea alta (&gt; <span data-c="astronomico.via_lactea_maxima"></span>°).</li>
+  <li><b>Nubes.</b> Criterio de A. Grauer y E. Falco (SQM_EEF): ajuste lineal de <span data-c="nubes.puntos_ajuste"></span> lecturas
+    consecutivas (±45 min); el tramo se considera despejado si la suma de residuos² es menor que <span data-c="nubes.chi2_maximo"></span> mag².
+    Las lecturas "despejadas" más oscuras que <span data-c="nubes.techo_mpsas"></span> mpsas se descartan: corresponden a nubes oscuras
+    uniformes u obstrucciones (nidos, suciedad, rocío).</li>
+  <li><b>Valor representativo: envolvente oscura.</b> Aun después de filtrar, quedan lecturas algo más brillantes por nubes finas,
+    aerosoles o luminarias que se apagan durante la noche, y eso desplaza la moda hacia valores más brillantes. Por eso el indicador
+    principal es la media más <span data-c="estadistica.envolvente_k"></span>σ de las lecturas útiles, calculadas con recorte iterativo a
+    <span data-c="estadistica.recorte_sigma"></span>σ, que sigue el borde oscuro de la distribución. También se informan la moda, la media,
+    los percentiles 10 y 90, la mediana por noche y el valor entre la 1 y las 2 h (como en el método de Falco), y todo se calcula también por mes.</li>
+  <li><b>Unidades.</b> mag/arcsec², µcd/m² (L = 10,8·10⁴·10<sup>−0,4 m</sup> cd/m²) y cociente artificial/natural respecto de
+    <span data-c="estadistica.cielo_natural_mpsas"></span> mpsas. La clase de Bortle es orientativa.</li>
+  <li><b>Efecto de las nubes.</b> Diferencia entre la mediana de las noches nubladas y la de las despejadas: en sitios oscuros las nubes
+    oscurecen el cielo; cerca de ciudades lo iluminan (indicador usado en la red SQM de Oregon, IDA).</li>
+</ol>
+<p class="nota">Versión del pipeline: <span id="ver"></span>. Los parámetros están en <code>criterio.yaml</code> del repositorio y se guardan
+  junto a cada resultado, de modo que cualquier valor publicado es reproducible.</p>
+</div>
+<h2>Barridos TASS</h2>
+<p>El TASS recorre la cúpula en anillos de altura constante. Se informa el valor en el cenit, la mediana de la cúpula y los sectores
+  del horizonte más brillantes. Su banda espectral es más roja que la del SQM, por lo que sus valores no son directamente comparables
+  sin una calibración cruzada en el mismo lugar y momento.</p>
+<h2 id="modelo">Modelo combinado: mapa de brillo y origen de la luz</h2>
+<p>Cada fotómetro mide un punto. Para estimar el cielo entre los puntos y saber de dónde viene la luz se combina la emisión
+vista por el satélite con las mediciones en tierra:</p>
+<ol>
+  <li><b>Emisión.</b> Radiancia anual VIIRS Black Marble (VNP46A4) del año más reciente, descontando 0,1 nW·cm⁻²·sr⁻¹
+  como luz natural e ignorando los píxeles bajo 0,5 nW (ruido del sensor), promediada en celdas de ~1 km.</li>
+  <li><b>Propagación.</b> La luz que emite cada celda se dispersa en la atmósfera y su aporte al cielo de otro lugar decae con la
+  distancia según una ley de Walker generalizada, K(d) ∝ (d² + d₀²)<sup>−α/2</sup>·e<sup>−d/λ</sup>, con α = 2,5. Como el proceso es
+  lineal, el brillo artificial en cada punto es la suma de los aportes de todas las celdas (se calcula como una convolución con FFT).</li>
+  <li><b>Calibración.</b> La escala entre radiancia y brillo del cielo se ajusta con los valores medidos por los fotómetros de la red, y el
+  residuo de cada estación se reparte en su entorno (~10 km), de modo que el mapa respeta las mediciones cerca de ellas.</li>
+  <li><b>Clasificación.</b> El mapa en mag/arcsec² se traduce a clases de Bortle (Martínez-Ledesma et al. 2019) y a las categorías de
+  calidad de la ordenanza de Rocha.</li>
+  <li><b>Origen de la luz.</b> Para cada sitio se suma el aporte de cada celda por localidad (dentro de 8 km de su centro) y por
+  departamento, y se calcula el radio que concentra el 50 % y el 90 % del aporte. Es el enfoque de Bará et al. (2021) para las Islas Cíes,
+  aplicado en Uruguay por Reichmann et al. para Las Brujas (Canelones).</li>
+</ol>
+<p class="nota">Limitaciones del modelo: VIIRS no ve bien la luz blanca de LED (es poco sensible al azul) ni las fuentes muy débiles; no
+representa la luz que se emite hacia el horizonte ni el apantallamiento por relieve o vegetación; la atmósfera se supone promedio.
+Lejos de los fotómetros los valores son orientativos.</p>
+<p class="nota">Bará, S., Falchi, F., Lima, R. C., Pawley, M. (2021). Keeping light pollution at bay: a red-lines, target values,
+top-down approach. <i>Environmental Challenges</i> 5, 100212. · Reichmann, F., Lagaxio, L., Sosa, A., Arim, M., Canavero, A.
+Evaluation of the impact of artificial light at night on the nocturnal landscape and soundscape of Las Brujas (Canelones, Uruguay). Póster, CURE–UdelaR.</p>
+<h2 id="tendencias">Tendencias de la luz artificial</h2>
+<p>Con el producto mensual VIIRS Black Marble (VNP46A3, NASA, desde enero de 2012) se sigue mes a mes la luz emitida hacia el cielo.
+Se usan sólo los píxeles de buena calidad (sin relleno por interpolación) y se excluye la luz de la Luna, que el producto ya corrige.</p>
+<ul>
+  <li><b>Para cada sitio de medición</b> se analiza la luz de toda la región ponderada según cuánto aporta cada fuente al cielo del sitio
+  (la misma ley de dispersión del modelo combinado). Es la serie que mejor anticipa cambios en el brillo que mediría un fotómetro allí.
+  Aparte se informa la luz dentro de 1 km del sensor.</li>
+  <li><b>Para cada localidad</b> se suma la luz de los píxeles iluminados que le quedan más cerca que a cualquier otra localidad (hasta 10 km),
+  y lo mismo para cada departamento y para todo el país.</li>
+  <li><b>Tendencia:</b> test estacional de Kendall y pendiente de Sen sobre el logaritmo de la serie (Hirsch, Slack y Smith 1982), que no se
+  confunde con el ciclo anual de la vegetación y de la atmósfera; se expresa en % por año y se considera significativa si p &lt; 0,05.</li>
+  <li><b>Cambio de ritmo:</b> se compara una recta con una recta quebrada en el mes que mejor ajusta la serie desestacionalizada; el quiebre
+  se informa sólo si mejora el criterio de información bayesiano (BIC) en más de 6. Así se detectan aceleraciones como la observada en
+  Las Brujas tras la instalación de alumbrado público en julio de 2022 (Reichmann et al.).</li>
+  <li><b>Mapa de tendencias:</b> pendiente de Theil-Sen entre las medianas anuales de cada píxel, con resolución de 460 m en la zona de estudio y de 1,9 km en el resto del país.</li>
+</ul>
+<p class="nota">VIIRS es sensible entre 500 y 900 nm y casi no ve la luz azul de los LED blancos: un recambio a LED puede aparecer como una baja
+de la radiancia aunque el brillo del cielo aumente. Por eso las tendencias satelitales complementan a los fotómetros en tierra, no los reemplazan.
+Hirsch, R. M., Slack, J. R., Smith, R. A. (1982). Techniques of trend analysis for monthly water quality data. <i>Water Resources Research</i> 18, 107–121.</p>
+<h2>Limitaciones</h2>
+<p>Cada sensor tiene una respuesta espectral distinta. Los satélites VIIRS no detectan la luz azul de los LED, por lo que un sitio puede
+  parecer más oscuro desde el espacio mientras su cielo se vuelve más brillante y más azul. Las tendencias de largo plazo deben
+  interpretarse junto con los cambios de alumbrado en la zona.</p>
+</main>
+<script>
+cabecera("metodo"); pie();
+cargarIndice().then((ind) => {
+  document.getElementById("ver").textContent = ind.version_pipeline;
+  document.querySelectorAll("[data-c]").forEach((e) => {
+    e.textContent = e.dataset.c.split(".").reduce((o, k) => o?.[k], ind.criterio);
+  });
+});
+</script>
+</body>
+</html>

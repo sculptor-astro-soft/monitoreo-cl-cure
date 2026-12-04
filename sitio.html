@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sitio — Calidad de cielo</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="assets/estilo.css?v=915e6dd36851efa4c59caa5ae77088b78bca277b">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="assets/comun.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/graficos.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/capas.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/tendencias.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+</head>
+<body>
+<main id="contenido"><p>Cargando…</p></main>
+<script>
+cabecera("mapa"); pie();
+(async () => {
+  const id = param("id"), main = document.getElementById("contenido");
+  const ind = await cargarIndice();
+  const s = ind.sitios.find((x) => x.id === id);
+  if (!s) { main.innerHTML = '<div class="estado error">Sitio no encontrado.</div>'; return; }
+  const secs = ind.secuencias.filter((x) => s.secuencias.includes(x.id));
+  main.innerHTML = `<h1>${esc(s.nombre)}</h1>
+    <p class="sub">${s.area_snap ? esc(s.area_snap) + " · " : ""}${coordGMS(s.lat, s.lon)}</p>
+    <div class="dos"><div id="mapa-s" class="mapa-chico"></div>
+    <div class="cifras" style="margin:0">
+      <div class="cifra"><div class="v">${fmt(s.ultimo_mpsas)}</div><div class="u">mag/arcsec² (última campaña SQM)</div></div>
+      <div class="cifra"><div class="v">${s.ultimo_bortle ?? "—"}</div><div class="u">Bortle (orientativo)</div></div>
+      <div class="cifra"><div class="v">${secs.length}</div><div class="u">secuencias de datos</div></div>
+    </div></div>
+    <h2>Evolución del brillo de cielo</h2>
+    <p class="nota">Valor mensual de las noches despejadas y sin Luna con el indicador del criterio vigente (envolvente oscura: media + σ; barras: p10–p90). Rombos: valor en el cenit de los barridos TASS (banda distinta, sólo como referencia).</p>
+    <div class="grafico" id="g-evol"></div>
+    <div id="bloque-viirs"></div>
+    <h2>Secuencias</h2>
+    <table><thead><tr><th>ID</th><th>Tipo</th><th>Sensor</th><th>Período</th><th class="num">mpsas</th></tr></thead><tbody>
+    ${secs.map((x) => `<tr><td><a href="secuencia.html?id=${encodeURIComponent(x.id)}">${esc(x.id)}</a></td><td><span class="etiqueta ${x.tipo}">${x.tipo.toUpperCase()}</span></td>
+      <td>${esc(x.sensor?.serie)}</td><td>${x.tipo === "tass" ? fecha(x.momento) : fecha(x.periodo?.desde_utc) + " → " + fecha(x.periodo?.hasta_utc)}</td>
+      <td class="num">${fmt(x.tipo === "tass" ? x.resumen?.mag_cenit : x.resumen?.mpsas)}</td></tr>`).join("")}
+    </tbody></table>`;
+  const mapa = L.map("mapa-s").setView([s.lat, s.lon], 11);
+  capasBase(mapa);
+  L.marker([s.lat, s.lon], { icon: iconoSitio(s.clases, s.ultimo_mpsas ?? s.mpsas_manual) }).addTo(mapa);
+  if ((s.clases || []).length) document.querySelector("main .sub").insertAdjacentHTML("beforeend",
+    " · " + s.clases.map((k) => NOMBRE_CLASE[k] || k).join(", "));
+
+  const trazas = [];
+  for (const x of secs.filter((x) => x.tipo === "sqm" && x.mensual?.length)) {
+    trazas.push({
+      type: "scatter", mode: "lines+markers", name: `SQM ${x.sensor?.serie} (${x.id})`,
+      x: x.mensual.map((m) => m.mes + "-15"), y: x.mensual.map((m) => m.valor ?? m.moda),
+      error_y: { type: "data", symmetric: false, array: x.mensual.map((m) => Math.max(0, m.p90 - (m.valor ?? m.moda))), arrayminus: x.mensual.map((m) => (m.valor ?? m.moda) - m.p10), thickness: 1 },
+      text: x.mensual.map((m) => `${m.noches} noches`), hovertemplate: "%{x|%Y-%m}: %{y:.2f} (%{text})<extra></extra>",
+    });
+  }
+  const tass = secs.filter((x) => x.tipo === "tass");
+  if (tass.length) trazas.push({ type: "scatter", mode: "markers", name: "TASS cenit", x: tass.map((x) => x.momento), y: tass.map((x) => x.resumen?.mag_cenit), marker: { symbol: "diamond", size: 10, color: "#7a3fa0" } });
+  // tendencia mensual VIIRS (si existe) o, si no, la serie anual
+  let tend = null;
+  try { tend = await cargarJSON(`${CONFIG.datos}/tendencias/sitios/${encodeURIComponent(s.id)}.json`); } catch (_) {}
+  if (tend?.cielo?.suficiente) {
+    const local = tend.local?.suficiente && (tend.local.nivel_ultimo_anio ?? 0) >= 1;
+    document.getElementById("bloque-viirs").innerHTML = `<h2>Cómo cambia la luz (satélite VIIRS)</h2>
+      <p>${serieAlDia(tend.cielo) ? textoTendencia(tend) : `<span class="estado info" style="display:block">La serie mensual todavía está incompleta (llega hasta ${esc(tend.cielo.hasta)}): la descarga de datos satelitales continúa y la tendencia se informará cuando esté al día.</span>`}</p>
+      <div class="grafico" id="g-tend"></div>
+      <p class="nota">Índice de la luz artificial de la región ponderada según cuánto aporta cada fuente al cielo del sitio
+      (la misma ley de dispersión del modelo combinado), con base 100 en el primer año. Puntos: meses; línea: mediana de 12 meses${tend.cielo.quiebre ? "; trazos: ajuste con cambio de ritmo" : ""}.
+      Datos NASA Black Marble VNP46A3; VIIRS no detecta bien la luz azul de los LED, por lo que el aumento real puede ser mayor.</p>
+      ${local ? `<h3>Entorno inmediato (1 km)</h3><div class="grafico" id="g-tend-local"></div>` : ""}`;
+    graficoTendencia("g-tend", tend.cielo, tend.cielo.serie, "Luz que llega al cielo");
+    if (local) graficoTendencia("g-tend-local", tend.local, tend.local.serie, "Luz a menos de 1 km", "#7a3fa0", 260);
+  }
+  for (const x of tend?.cielo?.suficiente ? [] : secs) {
+    let d; try { d = await cargarSecuencia(x.id); } catch (_) { continue; }
+    if (!d.viirs?.length) continue;
+    document.getElementById("bloque-viirs").innerHTML = `<h2>Luz artificial vista desde el espacio (VIIRS)</h2>
+      <p class="nota">Radiancia anual de NASA Black Marble alrededor del sitio. Complementa las mediciones en tierra; no detecta bien la luz azul de los LED.</p>
+      <div class="grafico" id="g-viirs"></div>`;
+    Plotly.newPlot("g-viirs", [
+      { type: "scatter", mode: "lines+markers", name: "Radio 1 km", x: d.viirs.map((v) => v.anio), y: d.viirs.map((v) => v.r1km), line: { color: "#dd513a" } },
+      { type: "scatter", mode: "lines+markers", name: "Radio 5 km", x: d.viirs.map((v) => v.anio), y: d.viirs.map((v) => v.r5km), line: { color: "#932667", dash: "dot" } },
+    ], { font: PL_FONT, height: 300, margin: { l: 55, r: 10, t: 10, b: 40 }, legend: { orientation: "h", y: 1.12 },
+      xaxis: { title: "Año", dtick: 1 }, yaxis: { title: "nW·cm⁻²·sr⁻¹", rangemode: "tozero" } }, PL_CFG);
+    break;
+  }
+  Plotly.newPlot("g-evol", trazas, {
+    font: PL_FONT, height: 380, margin: { l: 55, r: 10, t: 10, b: 40 }, legend: { orientation: "h", y: 1.1 },
+    yaxis: { title: "mag/arcsec²", autorange: "reversed" },
+  }, PL_CFG);
+})();
+</script>
+</body>
+</html>

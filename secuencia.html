@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secuencia de datos — Calidad de cielo</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="assets/estilo.css?v=915e6dd36851efa4c59caa5ae77088b78bca277b">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="assets/comun.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/graficos.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/resumen.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/capas.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/tendencias.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+</head>
+<body>
+<main id="contenido"><p>Cargando…</p></main>
+<script>
+cabecera("mapa"); pie();
+(async () => {
+  const id = param("id"), main = document.getElementById("contenido");
+  let d;
+  try { d = await cargarSecuencia(id); } catch (e) { main.innerHTML = `<div class="estado error">${esc(e.message)}</div>`; return; }
+  const m = d.meta, st = m.sitio || {}, sen = m.sensor || {};
+  const carpeta = `${CONFIG.datos}/crudos/${encodeURIComponent(id)}`;
+  const avisos = (d.advertencias || []).length
+    ? `<div class="avisos"><b>Control de calidad</b><ul>${d.advertencias.map((a) => `<li>${esc(a)}</li>`).join("")}</ul></div>` : "";
+  const descargas = d.publico
+    ? `<p><a class="boton" href="informe.html?id=${encodeURIComponent(id)}">Informe imprimible</a></p>
+       <p class="nota">Los archivos originales y los datos procesados están disponibles para investigación a pedido del
+       <a href="mailto:nucleo.ecl@cure.edu.uy">Núcleo ECL</a>.</p>`
+    : `<p><a class="boton" href="informe.html?id=${encodeURIComponent(id)}">Informe imprimible</a>
+    <a class="boton sec" href="${carpeta}/${encodeURIComponent(m.archivo)}" download>Archivo original</a>
+    <a class="boton sec" href="${carpeta}/meta.yaml" download>Metadatos</a>
+    ${d.tipo === "sqm" ? `<a class="boton sec" href="${CONFIG.datos}/secuencias/${encodeURIComponent(id)}_procesado.csv.gz" download>Datos procesados (CSV)</a>` : ""}</p>`;
+  const sello = d.lacre ? (d.lacre.verificado
+      ? ` <span class="etiqueta" style="background:#e8f5ee;color:#1f5e3e">🔒 lacrada ${esc(String(d.lacre.fecha_utc).slice(0, 10))} · ${esc(d.lacre.responsable || "")}</span>`
+      : ' <span class="etiqueta" style="background:#fbecec;color:#8a2424">⚠ alterada después del lacre</span>') : "";
+  const ord = d.ordenanza?.aplica ? ` <span class="etiqueta" style="background:#fff3e0;color:#7a4a00">Ordenanza Rocha: ${esc(d.ordenanza.calidad)}${d.ordenanza.zona ? " · zona " + esc(d.ordenanza.zona) + (d.ordenanza.cumple ? " ✓" : " ✗") : ""}</span>` : "";
+  const cab = `<p class="sub"><span class="etiqueta ${d.tipo}">${d.tipo.toUpperCase()}</span> ${esc(id)}${sello}${ord}</p>
+    <h1>${esc(st.nombre)}</h1>
+    <p class="sub">${st.area_snap ? esc(st.area_snap) + " · " : ""}${coordGMS(st.lat, st.lon)} ·
+      sensor ${esc(sen.modelo || "")} nº ${esc(sen.serie || "")} · <a href="sitio.html?id=${encodeURIComponent(slug(st.nombre || id))}">otras mediciones del sitio</a></p>`;
+
+  if (d.tipo === "manual") {
+    const r = d.resumen || {};
+    main.innerHTML = cab + `<div class="cifras">
+      <div class="cifra"><div class="v">${fmt(r.mpsas)}</div><div class="u">mag/arcsec² (promedio de ${r.n_lecturas} lecturas)</div><div class="e">${r.sigma != null ? "σ = " + fmt(r.sigma) : ""}</div></div>
+      <div class="cifra"><div class="v">${r.bortle?.clase ?? "—"}</div><div class="u">Bortle (orientativo)</div><div class="e">${esc(r.bortle?.descripcion || "")}</div></div>
+      ${d.ordenanza?.aplica ? `<div class="cifra"><div class="v" style="font-size:1.3rem">${esc(d.ordenanza.calidad)}</div><div class="u">calidad según la ordenanza de Rocha</div><div class="e">${esc(d.ordenanza.rango)}</div></div>` : ""}
+      <div class="cifra"><div class="v" style="font-size:1.2rem">${esc(String(d.momento_local).replace("T", " "))}</div><div class="u">fecha y hora local</div>
+        <div class="e">Sol ${fmt(d.sol, 0)}° · Luna ${fmt(d.luna, 0)}° (${Math.round(d.luna_ilum * 100)} %) · cielo ${esc(d.cielo || "—")}</div></div>
+    </div>
+    <p>Lecturas: ${d.lecturas.map((x) => fmt(x)).join(" · ")} mag/arcsec²</p>
+    ${avisos || '<div class="estado ok">Medición válida: noche astronómica, sin Luna y cielo despejado.</div>'}
+    ${bloqueAportes(d)}${bloqueTendencia(d)}
+    <h2>Informe</h2><p><a class="boton" href="informe.html?id=${encodeURIComponent(id)}">Informe imprimible</a></p>`;
+    mapaAportes("mapa-aportes", d);
+    return;
+  }
+  if (d.tipo === "tass") {
+    const r = d.resumen;
+    main.innerHTML = cab + `<div class="cifras">
+      <div class="cifra"><div class="v">${fmt(r.mag_cenit)}</div><div class="u">mag/arcsec² en el cenit</div><div class="e">${fmt(r.ucd_m2_cenit, 0)} µcd/m²</div></div>
+      <div class="cifra"><div class="v">${fmt(r.mag_media_cupula)}</div><div class="u">mediana de la cúpula</div></div>
+      <div class="cifra"><div class="v">${fmt(r.rango[0])}</div><div class="u">punto más brillante</div></div>
+      <div class="cifra"><div class="v">${fmt(r.dif_temp_ir_cenit, 1)} °C</div><div class="u">T sensor − T infrarrojo (cenit)</div><div class="e">diferencias grandes = cielo despejado</div></div>
+      </div>
+      <p class="nota">${esc(d.momento)} (${esc(d.nota_hora)}). ${esc(r.nota_banda)}</p>
+      ${avisos}
+      <div class="dos"><div class="grafico" id="g-polar"></div>
+      <div><h2 style="margin-top:0">Domos de luz en el horizonte (alt ≤ 20°)</h2>
+      <table><thead><tr><th>Sector de azimut</th><th class="num">mag/arcsec² (mínimo)</th></tr></thead><tbody>
+      ${d.domos_horizonte.slice(0, 8).map((x) => `<tr><td>${x.az}°–${x.az + 30}° (${rumbo(x.az + 15)})</td><td class="num">${fmt(x.mag)}</td></tr>`).join("")}
+      </tbody></table><p class="nota">Azimut desde el Norte hacia el Este. Los valores más bajos indican fuentes de luz (ciudades, luminarias cercanas).</p></div></div>
+      ${bloqueAportes(d)}${bloqueTendencia(d)}
+      <h2>${d.publico ? "Informe" : "Descargas"}</h2>${descargas}`;
+    graficoTass("g-polar", d); mapaAportes("mapa-aportes", d);
+    return;
+  }
+
+  if (d.publicacion === "resumen" && d.publico) {
+    const r = d.resumen || {}, p = d.periodo || {};
+    main.innerHTML = cab + `<div class="cifras">
+      <div class="cifra"><div class="v">${fmt(r.mpsas)}</div><div class="u">mag/arcsec²</div><div class="e">noches despejadas sin Luna</div></div>
+      <div class="cifra"><div class="v">${r.bortle?.clase ?? "—"}</div><div class="u">Bortle (orientativo)</div><div class="e">${esc(r.bortle?.descripcion || "")}</div></div>
+      ${d.ordenanza?.aplica ? `<div class="cifra"><div class="v" style="font-size:1.3rem">${esc(d.ordenanza.calidad)}</div><div class="u">calidad según la ordenanza de Rocha</div><div class="e">${esc(d.ordenanza.rango)}</div></div>` : ""}
+      <div class="cifra"><div class="v">${r.noches_utiles ?? "—"}</div><div class="u">noches útiles</div><div class="e">${fecha(p.desde_utc)} a ${fecha(p.hasta_utc)}</div></div>
+    </div>
+    <div class="estado info">Los datos detallados de esta campaña están reservados para su publicación científica.
+      Para consultas: <a href="mailto:nucleo.ecl@cure.edu.uy">nucleo.ecl@cure.edu.uy</a>.</div>
+    ${bloqueAportes(d)}${bloqueTendencia(d)}`;
+    mapaAportes("mapa-aportes", d);
+    return;
+  }
+  const r = d.resumen || {}, p = d.periodo, e = d.estadisticos;
+  const crep = d.reloj?.crepusculo || {};
+  main.innerHTML = cab + `
+    <div class="cifras">
+      <div class="cifra"><div class="v">${fmt(r.mpsas)}</div><div class="u">mag/arcsec² — ${nombreIndicador(r)}</div><div class="e">moda ${fmt(r.moda)} · media ${fmt(e.principal?.media)} ± ${fmt(e.principal?.sigma)}</div></div>
+      <div class="cifra"><div class="v">${r.bortle ? r.bortle.clase : "—"}</div><div class="u">Bortle (orientativo)</div><div class="e" title="${esc(r.bortle?.fuente || "")}">${esc(r.bortle?.descripcion || "")}</div></div>
+      <div class="cifra"><div class="v">${fmt(r.ucd_m2, 0)}</div><div class="u">µcd/m²</div><div class="e">${r.cociente_artificial != null ? "+" + Math.round(r.cociente_artificial * 100) + " % sobre el cielo natural" : ""}</div></div>
+      <div class="cifra"><div class="v">${r.noches_utiles ?? 0}</div><div class="u">noches útiles</div><div class="e">de ${p.noches_con_datos} noches con datos</div></div>
+      <div class="cifra"><div class="v">${fmt(e.sin_via_lactea?.valor)}</div><div class="u">sin Vía Láctea alta</div><div class="e">n = ${e.sin_via_lactea?.n ?? 0}</div></div>
+      <div class="cifra"><div class="v">${r.efecto_nubes != null ? (r.efecto_nubes > 0 ? "+" : "") + fmt(r.efecto_nubes) : "—"}</div><div class="u">efecto de las nubes (mag)</div><div class="e">positivo: las nubes oscurecen (sitio oscuro)</div></div>
+    </div>
+    <p class="nota">Período: ${esc(p.desde_utc)} → ${esc(p.hasta_utc)} UTC · ${p.validas} lecturas válidas, ${p.utiles} útiles ·
+      pipeline v${esc(d.version_pipeline)}, procesado ${esc(d.procesado_utc)}</p>
+    ${avisos}
+    <h2>Mapa de calor: cada fila es una noche</h2>
+    <p class="nota">Las diagonales claras son la Luna; las manchas irregulares, nubes. <label style="display:inline;font-weight:400"><input type="checkbox" id="solo-util" style="width:auto"> mostrar sólo muestras útiles</label></p>
+    <div class="grafico" id="g-calor"></div>
+    <h2>Registro completo</h2><div class="grafico" id="g-serie"></div>
+    <div class="dos">
+      <div><h2>Distribución</h2><div class="grafico" id="g-hist"></div></div>
+      <div><h2>Valor por noche</h2><div class="grafico" id="g-noches"></div></div>
+    </div>
+    <h2>Por mes</h2>
+    <table><thead><tr><th>Mes</th><th class="num">Envolvente</th><th class="num">Moda</th><th class="num">Mediana</th><th class="num">p10</th><th class="num">p90</th><th class="num">Noches</th><th class="num">Muestras</th></tr></thead>
+    <tbody>${d.mensual.map((x) => `<tr><td>${x.mes}</td><td class="num"><b>${fmt(x.envolvente)}</b></td><td class="num">${fmt(x.moda)}</td><td class="num">${fmt(x.mediana)}</td><td class="num">${fmt(x.p10)}</td><td class="num">${fmt(x.p90)}</td><td class="num">${x.noches}</td><td class="num">${x.n}</td></tr>`).join("")}</tbody></table>
+    <h2>Reloj del sensor</h2>
+    <p>Corrección aplicada: <b>${esc(d.reloj.fuente)}</b> (${fmt(d.reloj.desfase_s, 0)} s).
+    Verificación por crepúsculo: ${crep.desfase_estimado_min != null ? `desfase estimado <b>${crep.desfase_estimado_min > 0 ? "+" : ""}${fmt(crep.desfase_estimado_min, 1)} min</b> ± ${fmt(crep.dispersion_min, 1)} (${crep.noches} noches)` : "sin noches suficientes"}.</p>
+    <table><thead><tr><th>Segmento</th><th>Estado</th><th class="num">Filas</th><th>Desde (UTC)</th><th>Hasta (UTC)</th><th class="num">Voltaje inicial</th></tr></thead>
+    <tbody>${d.reloj.segmentos.map((s) => `<tr><td>${s.segmento}</td><td>${esc(s.estado)}</td><td class="num">${s.filas}</td><td>${esc(s.desde_utc || "")}</td><td>${esc(s.hasta_utc || "")}</td><td class="num">${fmt(s.voltaje_inicial)}</td></tr>`).join("")}</tbody></table>
+    ${d.reloj.basura?.filas ? `<p class="nota">Además se ignoraron ${d.reloj.basura.filas} filas basura en ${d.reloj.basura.segmentos} encendidos fallidos.</p>` : ""}
+    ${bloqueAportes(d)}${bloqueTendencia(d)}
+    <h2>${d.publico ? "Informe" : "Descargas"}</h2>${descargas}`;
+  graficoCalor("g-calor", d);
+  document.getElementById("solo-util").onchange = (ev) => graficoCalor("g-calor", d, ev.target.checked);
+  graficoSerie("g-serie", d); graficoHistograma("g-hist", d); graficoNoches("g-noches", d);
+  mapaAportes("mapa-aportes", d);
+})();
+</script>
+</body>
+</html>

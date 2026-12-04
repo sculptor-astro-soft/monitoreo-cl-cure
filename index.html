@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calidad de cielo nocturno — Monitoreo CURE Rocha</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="assets/estilo.css?v=915e6dd36851efa4c59caa5ae77088b78bca277b">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="assets/comun.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/capas.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/tendencias.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+</head>
+<body>
+<main>
+  <h1>Brillo del cielo nocturno en Uruguay</h1>
+  <p class="sub">Red de monitoreo de la contaminación lumínica del Núcleo ECL (CURE – Universidad de la República): fotómetros SQM que
+    registran el brillo del cielo en el cenit durante meses, barridos de toda la cúpula con TASS y datos satelitales VIIRS, con foco en Rocha,
+    primer departamento del país con una <a href="ordenanza.html">ordenanza de protección del cielo oscuro</a>, y en las áreas protegidas del SNAP.
+    El color de cada sitio indica el brillo típico en noches despejadas y sin Luna: cuanto más alto el número, más oscuro el cielo.
+    Usá el selector de capas del mapa para superponer la luz artificial vista desde el espacio.</p>
+  <div id="mapa"></div>
+  <p class="nota">Capas satelitales: VIIRS mide en el rojo e infrarrojo cercano (500–900 nm) y casi no ve la luz azul de los LED,
+    por eso puede subestimar el aumento de brillo cuando se reemplazan luminarias por LED blancos.</p>
+
+  <h2>Sitios</h2>
+  <table id="tabla-sitios"><thead><tr>
+    <th>Sitio</th><th>Área SNAP</th><th class="num">Brillo (mpsas)</th><th class="num">Bortle*</th><th class="num">Secuencias</th>
+  </tr></thead><tbody></tbody></table>
+  <p class="nota">* Bortle orientativo: no existe una equivalencia oficial entre mag/arcsec² y la escala de Bortle.</p>
+
+  <h2>Todas las secuencias de datos</h2>
+  <table id="tabla-sec"><thead><tr>
+    <th>ID</th><th>Tipo</th><th>Sitio</th><th>Sensor</th><th>Período</th><th class="num">mpsas</th><th></th>
+  </tr></thead><tbody></tbody></table>
+</main>
+<script>
+cabecera("mapa"); pie();
+(async () => {
+  const mapa = L.map("mapa").setView([-34.45, -54.2], 8);
+  const base = capasBase(mapa, true); leyendaMapa(mapa);
+  let ind;
+  try { ind = await cargarIndice(); } catch (e) { document.querySelector("main").insertAdjacentHTML("afterbegin", `<div class="estado error">${esc(e.message)}</div>`); return; }
+  const sitiosCapa = L.layerGroup().addTo(mapa);
+  base.control.addOverlay(sitiosCapa, "Sitios de medición");
+  const vi = capaViirs(mapa, ind.viirs, base.control);
+  capasModelo(mapa, ind.modelo, base.control);
+  capaTendencias(mapa, ind.tendencias, base.control);
+  capaCambios(mapa, ind.modelo, base.control);
+  await capaDepartamentos(base.control);
+  await capasGIS(mapa, ind.capas_gis, base.control);
+  const porId = Object.fromEntries(ind.secuencias.map((s) => [s.id, s]));
+  const limites = [];
+  const tb = document.querySelector("#tabla-sitios tbody");
+  for (const s of ind.sitios) {
+    if (s.lat == null || s.lon == null) continue;
+    const secs = s.secuencias.map((i) => porId[i]);
+    const soloTass = secs.every((x) => x.tipo === "tass");
+    const tass = secs.filter((x) => x.tipo === "tass");
+    const m = s.ultimo_mpsas ?? (tass.length ? tass[tass.length - 1].resumen?.mag_cenit : null);
+    const valor = m ?? s.mpsas_manual;
+    const mk = L.marker([s.lat, s.lon], { icon: iconoSitio(s.clases, valor), title: s.nombre }).addTo(sitiosCapa);
+    mk.bindPopup(`<b>${esc(s.nombre)}</b><br>${s.area_snap ? esc(s.area_snap) + "<br>" : ""}` +
+      (s.ultimo_mpsas != null ? `${fmt(s.ultimo_mpsas)} mag/arcsec² · Bortle ~${s.ultimo_bortle}<br>` : "") +
+      ((s.clases || []).length ? `<span style="color:#5b6576">${s.clases.map((k) => NOMBRE_CLASE[k] || k).join(" · ")}</span><br>` : "") +
+      (s.mpsas_manual != null && s.ultimo_mpsas == null ? `Medición manual: ${fmt(s.mpsas_manual)} mag/arcsec²<br>` : "") +
+      (tass.length ? `TASS cenit: ${fmt(tass[tass.length - 1].resumen?.mag_cenit)} (banda TESS)<br>` : "") +
+      `<a href="sitio.html?id=${encodeURIComponent(s.id)}">Ver sitio y evolución →</a>`);
+    limites.push([s.lat, s.lon]);
+    tb.insertAdjacentHTML("beforeend", `<tr><td><a href="sitio.html?id=${encodeURIComponent(s.id)}">${esc(s.nombre)}</a></td>
+      <td>${esc(s.area_snap || "—")}</td><td class="num">${fmt(s.ultimo_mpsas)}</td><td class="num">${s.ultimo_bortle ?? "—"}</td>
+      <td class="num">${s.secuencias.length}</td></tr>`);
+  }
+  if (limites.length) mapa.fitBounds(limites, { padding: [60, 60], maxZoom: 10 });
+  // index.html#lat,lon centra el mapa en un punto (enlaces desde la tabla de cambios)
+  const h = location.hash.match(/^#(-?[\d.]+),(-?[\d.]+)$/);
+  if (h) { mapa.setView([+h[1], +h[2]], 11); L.circleMarker([+h[1], +h[2]], { radius: 14, color: "#c81e2d", weight: 3, fill: false }).addTo(mapa); }
+  const ts = document.querySelector("#tabla-sec tbody");
+  for (const s of ind.secuencias.slice().reverse()) {
+    const per = s.tipo === "tass" ? fecha(s.momento) : `${fecha(s.periodo?.desde_utc)} → ${fecha(s.periodo?.hasta_utc)}`;
+    const v = s.tipo === "tass" ? s.resumen?.mag_cenit : s.resumen?.mpsas;
+    const et = s.estado === "descartado" ? '<span class="etiqueta desc">descartado</span>' :
+      `<span class="etiqueta ${s.tipo}">${s.tipo.toUpperCase()}</span>`;
+    ts.insertAdjacentHTML("beforeend", `<tr><td><a href="secuencia.html?id=${encodeURIComponent(s.id)}">${esc(s.id)}</a></td>
+      <td>${et}</td><td>${esc(s.sitio?.nombre)}</td><td>${esc(s.sensor?.serie)}</td><td>${per}</td>
+      <td class="num">${s.error ? '<span title="' + esc(s.error) + '">error</span>' : fmt(v)}</td>
+      <td>${s.advertencias?.length ? "⚠" : ""}</td></tr>`);
+  }
+})();
+</script>
+</body>
+</html>

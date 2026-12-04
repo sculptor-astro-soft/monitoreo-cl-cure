@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Cargar y editar datos — Calidad de cielo</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="assets/estilo.css?v=915e6dd36851efa4c59caa5ae77088b78bca277b">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
+<script src="assets/comun.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/admin.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b" defer></script>
+</head>
+<body>
+<main>
+  <h1>Cargar y editar datos</h1>
+  <p class="sub">Sólo para integrantes del proyecto. Cada carga o edición queda como un cambio (commit) en el repositorio:
+    los archivos originales nunca se sobrescriben y todo cambio de metadatos queda en el historial.</p>
+
+  <section id="sec-login" class="tarjeta">
+    <h2 style="margin-top:0">Ingresar</h2>
+    <p>Se ingresa con un <b>token personal de GitHub</b> (fine-grained) con acceso sólo a este repositorio y permiso
+      <i>Contents: Read and write</i>. Se crea en
+      <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Settings → Developer settings → Fine-grained tokens</a>
+      eligiendo como dueño la organización del proyecto.</p>
+    <div class="fila" style="display:flex;gap:.6rem;align-items:end;flex-wrap:wrap">
+      <div style="flex:1;min-width:260px"><label for="token">Token</label><input id="token" type="password" autocomplete="off" placeholder="github_pat_…"></div>
+      <label style="font-weight:400;display:flex;gap:.3rem;align-items:center;width:auto"><input id="recordar" type="checkbox" style="width:auto"> recordar en este navegador</label>
+      <button class="boton" id="btn-login">Ingresar</button>
+    </div>
+    <div id="estado-login"></div>
+  </section>
+
+  <section id="sec-panel" class="oculto">
+    <p id="quien" class="nota"></p>
+    <div class="pestanas"><button data-p="cargar" class="activa">Cargar archivo nuevo</button><button data-p="editar">Editar una secuencia</button>
+      <button id="btn-salir" style="margin-left:auto">Salir</button></div>
+
+    <div id="p-editar" class="oculto tarjeta" style="margin-bottom:1rem">
+      <label for="sel-sec">Secuencia</label>
+      <select id="sel-sec"><option value="">— elegir —</option></select>
+      <p class="nota" id="historial"></p>
+      <div id="caja-lacre" class="oculto" style="border-top:1px solid var(--linea);padding-top:.8rem;margin-top:.6rem">
+        <div id="estado-lacre"></div>
+        <div class="fila" style="display:flex;gap:.6rem;align-items:end;flex-wrap:wrap">
+          <div style="flex:1;min-width:260px"><label for="nota-lacre" id="lbl-nota-lacre">Nota del lacre (opcional)</label><input id="nota-lacre" placeholder="p. ej. revisado por el equipo, valores validados"></div>
+          <button class="boton" id="btn-lacrar" type="button">Lacrar secuencia</button>
+          <button class="boton sec" id="btn-quitar-lacre" type="button">Quitar lacre</button>
+        </div>
+        <div id="msg-lacre"></div>
+      </div>
+    </div>
+
+    <form id="formulario" class="tarjeta" autocomplete="off">
+      <div class="fila">
+        <div><label for="f-tipo">Tipo de medición</label><select id="f-tipo">
+          <option value="sqm">Fotómetro autónomo (archivo .dat de una campaña)</option>
+          <option value="manual">Fotómetro de mano (lecturas puntuales)</option>
+          <option value="tass">Barrido de cúpula TASS (archivo .txt)</option></select></div>
+        <div><label for="f-estado">Estado</label><select id="f-estado">
+          <option value="activo">Válida (se procesa)</option>
+          <option value="descartado">Descartada (no se procesa, se conserva)</option></select></div>
+      </div>
+      <div id="bloque-archivo">
+        <div class="fila"><div><label for="archivo" id="lbl-archivo">Archivo (.dat de Unihedron, .txt/.tess del TASS)</label>
+          <input id="archivo" type="file" accept=".dat,.txt,.tess,.csv"></div></div>
+        <div id="info-archivo" class="nota"></div>
+      </div>
+      <input id="f-id" type="hidden"><input id="f-hardware" type="hidden">
+      <p class="nota" id="id-texto"></p>
+      <h2>Fotómetro</h2>
+      <div class="fila">
+        <div><label for="f-sensor">Equipo</label><select id="f-sensor"><option value="">— elegir —</option></select></div>
+        <div class="nuevo-sensor oculto"><label for="f-serie">Nº de serie</label><input id="f-serie" placeholder="p. ej. 6414"></div>
+        <div class="nuevo-sensor oculto"><label for="f-modelo">Modelo</label><select id="f-modelo"></select></div>
+      </div>
+      <p class="nota nuevo-sensor oculto">El fotómetro nuevo se agrega al catálogo del proyecto al guardar.</p>
+      <div id="bloque-manual" class="oculto">
+        <h2>Medición con fotómetro de mano</h2>
+        <div class="fila">
+          <div><label for="f-man-momento">Fecha y hora local</label><input id="f-man-momento" type="datetime-local"></div>
+          <div><label for="f-man-lect">Lecturas (mag/arcsec², separadas por espacios)</label><input id="f-man-lect" placeholder="21.45 21.47 21.46"></div>
+          <div><label for="f-man-cielo">Cielo</label><select id="f-man-cielo"><option value="despejado">Despejado</option>
+            <option value="parcial">Parcialmente nublado</option><option value="nublado">Nublado</option></select></div>
+        </div>
+        <p class="nota">Conviene tomar varias lecturas seguidas apuntando al cenit; el sitio usa su promedio y avisa si había Luna o crepúsculo.</p>
+      </div>
+      <h2>Ubicación</h2>
+      <p class="nota">Elegí el punto en el mapa (clic o arrastrando el marcador) o escribí las coordenadas si ya las tenés.</p>
+      <div class="fila">
+        <div><label for="f-sitio">Nombre del sitio</label><input id="f-sitio" list="lista-sitios" required>
+          <datalist id="lista-sitios"></datalist></div>
+        <div><label for="f-lat">Latitud (°)</label><input id="f-lat" type="number" step="any" required placeholder="-34.79618"></div>
+        <div><label for="f-lon">Longitud (°)</label><input id="f-lon" type="number" step="any" required placeholder="-54.56744"></div>
+        <div><label for="f-alt">Altitud (m)</label><input id="f-alt" type="number" step="any"></div>
+      </div>
+      <div id="mapa-sel" class="mapa-chico" style="height:380px;margin-bottom:.8rem"></div>
+      <div class="fila">
+        <div><label for="f-snap">Área del SNAP (si corresponde)</label><input id="f-snap"></div>
+        <div><label for="f-predio">Predio</label><input id="f-predio" placeholder="nombre del predio o establecimiento"></div>
+        <div><label for="f-depto">Departamento</label><select id="f-depto"><option value="">automático (según coordenadas)</option>
+          <option>Artigas</option><option>Canelones</option><option>Cerro Largo</option><option>Colonia</option><option>Durazno</option>
+          <option>Flores</option><option>Florida</option><option>Lavalleja</option><option>Maldonado</option><option>Montevideo</option>
+          <option>Paysandú</option><option>Río Negro</option><option>Rivera</option><option>Rocha</option><option>Salto</option>
+          <option>San José</option><option>Soriano</option><option>Tacuarembó</option><option>Treinta y Tres</option></select></div>
+        <div><label for="f-zona-ord">Zona de la ordenanza de Rocha (art. 5)</label><select id="f-zona-ord">
+          <option value="">sin asignar</option><option value="maxima">5.1 Protección máxima</option><option value="alta">5.2 Protección alta</option>
+          <option value="moderada">5.3 Protección moderada</option><option value="menor">5.4 Protección menor</option>
+          <option value="reserva">3.5 Reserva de cielo oscuro</option></select></div>
+      </div>
+      <p class="nota">El sitio es público: no cargar teléfonos, correos ni otros datos personales de propietarios.</p>
+      <h2>Publicación en el sitio público</h2>
+      <div class="fila">
+        <div><label for="f-pub">Nivel</label><select id="f-pub">
+          <option value="reservada">Reservada (no aparece en el sitio público)</option>
+          <option value="resumen">Sólo resumen (valor, Bortle y ordenanza; sin gráficos)</option>
+          <option value="completa">Completa (gráficos e informe; nunca los archivos crudos)</option></select></div>
+        <div><label for="f-pub-hasta">Reservada hasta (opcional)</label><input id="f-pub-hasta" type="date"></div>
+      </div>
+      <p class="nota">Si se indica una fecha, a partir de ese día la secuencia se publica completa automáticamente.</p>
+      <div id="bloque-reloj">
+      <h2>Reloj</h2>
+      <div class="fila">
+        <div><label for="f-zona">Zona horaria</label><input id="f-zona" value="America/Montevideo"></div>
+        <div><label for="f-bat">Hora local de colocación de baterías</label><input id="f-bat" type="datetime-local" step="1"></div>
+        <div><label for="f-ret">Hora local de retiro</label><input id="f-ret" type="datetime-local" step="1"></div>
+        <div><label for="f-desfase">Desfase manual (s, opcional)</label><input id="f-desfase" type="number" step="any" placeholder="sólo si no hay hora de baterías"></div>
+      </div>
+      </div>
+      <h2>Otros</h2>
+      <div class="fila">
+        <div><label for="f-resp">Responsable de campo</label><input id="f-resp"></div>
+      </div>
+      <div><label for="f-notas">Notas de campo (instalación, limpieza, incidentes, obstrucciones…)</label><textarea id="f-notas"></textarea></div>
+      <details style="margin-top:1rem"><summary>Edición avanzada (YAML completo)</summary>
+        <p class="nota">Permite editar cualquier valor, por ejemplo anclas de hora para segmentos con reloj reiniciado:
+          <code>reloj: {anclas: [{segmento: 3, hora_local: "2026-02-06T21:10"}]}</code>.
+          Si modificás este texto, se guarda tal cual y se ignoran los campos de arriba.</p>
+        <textarea id="f-yaml" class="yaml"></textarea>
+      </details>
+      <div id="estado-form"></div>
+      <p><button class="boton" type="submit" id="btn-guardar">Subir y procesar</button></p>
+    </form>
+  </section>
+</main>
+<script>cabecera("admin"); pie();</script>
+</body>
+</html>

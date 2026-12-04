@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe de calidad de cielo</title>
+<link rel="stylesheet" href="assets/estilo.css?v=915e6dd36851efa4c59caa5ae77088b78bca277b">
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="assets/comun.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/graficos.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/mapas.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/resumen.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/capas.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<script src="assets/tendencias.js?v=915e6dd36851efa4c59caa5ae77088b78bca277b"></script>
+<style>
+  body { background: #fff; }
+  main { max-width: 820px; }
+  .informe h1 { font-size: 1.5rem; }
+  .informe h2 { font-size: 1.05rem; border-bottom: 1px solid var(--linea); padding-bottom: .2rem; margin-top: 1.4rem; }
+  .cab-inf { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid var(--noche); padding-bottom: .6rem; }
+  .cab-inf .inst { text-align: right; font-size: .85rem; color: var(--suave); }
+  .grafico { border: 0; padding: 0; min-height: 0; }
+  .explica { background: #f3f6fa; border-radius: 8px; padding: .7rem 1rem; }
+  .con-barra { display: grid; grid-template-columns: 1fr 170px; gap: 1rem; align-items: start; margin-top: 1rem; }
+  .con-barra .cifras { margin-top: 0; }
+  .dist-mes { display: grid; grid-template-columns: 1.15fr 1fr; gap: 1rem; align-items: start; }
+  table.compacta { font-size: .8rem; } table.compacta th, table.compacta td { padding: .3rem .4rem; }
+  @media print {
+    header.barra, footer, .no-imprimir { display: none !important; }
+    main { padding: 0; max-width: none; }
+    h2 { break-after: avoid; }
+    .grafico, table, .cifras, .bloque, #bloque-mapa, .dist-mes { break-inside: avoid; }
+    @page { size: A4; margin: 15mm; }
+  }
+</style>
+</head>
+<body>
+<main class="informe" id="contenido"><p>Cargando…</p></main>
+<script>
+cabecera(""); pie();
+(async () => {
+  const id = param("id"), main = document.getElementById("contenido");
+  let d;
+  try { d = await cargarSecuencia(id); } catch (e) { main.innerHTML = `<div class="estado error">${esc(e.message)}</div>`; return; }
+  const m = d.meta, st = m.sitio || {}, sen = m.sensor || {};
+  const url = location.href.replace("informe.html", "secuencia.html");
+  const hoy = new Date().toISOString().slice(0, 10);
+  const cab = `<p class="no-imprimir"><button class="boton" onclick="window.print()">Imprimir / guardar PDF</button>
+      <a class="boton sec" href="secuencia.html?id=${encodeURIComponent(id)}">Volver</a></p>
+    <div class="cab-inf"><div><div class="nota">Informe de calidad de cielo nocturno</div>
+      <h1>${esc(st.nombre)}</h1>
+      <div class="nota">${st.area_snap ? esc(st.area_snap) + " · " : ""}${st.predio && !String(st.nombre || "").includes(st.predio) ? "Predio: " + esc(st.predio) + " · " : ""}${coordGMS(st.lat, st.lon)}</div></div>
+      <div class="inst"><b>Departamento de Ciencias Físicas - CURE Rocha</b><br>Universidad de la República<br>Emitido: ${hoy}<br>Secuencia ${esc(id)}${selloLacre(d)}</div></div>`;
+  const base = url.replace(/secuencia\.html.*$/, "");
+  const metodo = `<h2>Método</h2><p class="nota">SQM ${esc(sen.modelo || "")} nº ${esc(sen.serie || "")} al cenit. Lecturas de noche astronómica
+    (Sol &lt; ${d.criterio.astronomico.sol_maximo}°), sin Luna (&lt; ${d.criterio.astronomico.luna_maxima}°) y despejadas (criterio de A. D. Grauer y E. E. Falco);
+    valor representativo: media + ${d.criterio.estadistica.envolvente_k ?? 1}σ. Bortle según Martínez-Ledesma et al. (2019, informe técnico OPCC, Chile), orientativo.
+    Ecuaciones, referencias y validación: ${esc(base)}fundamentos.html · datos: ${esc(url)} (pipeline v${esc(d.version_pipeline)}).</p>`;
+
+  if (d.publicacion === "resumen" && d.publico) {
+    main.innerHTML = `<div class="estado info">El informe completo de esta campaña está reservado hasta la publicación de sus resultados.
+      Para solicitarlo: <a href="mailto:nucleo.ecl@cure.edu.uy">nucleo.ecl@cure.edu.uy</a>.</div>
+      <p><a class="boton sec" href="secuencia.html?id=${encodeURIComponent(id)}">Volver</a></p>`;
+    return;
+  }
+  if (d.tipo === "manual") {
+    const r = d.resumen || {};
+    main.innerHTML = cab + `
+      <div class="con-barra"><div>
+      <div class="cifras" style="grid-template-columns:repeat(2,1fr)">
+        <div class="cifra"><div class="v">${fmt(r.mpsas)}</div><div class="u">mag/arcsec²</div><div class="e">promedio de ${r.n_lecturas} lecturas con fotómetro de mano</div></div>
+        <div class="cifra"><div class="v">${r.bortle?.clase ?? "—"}</div><div class="u">Bortle (orientativo)</div><div class="e">${esc(r.bortle?.descripcion || "")}</div></div>
+        <div class="cifra"><div class="v" style="font-size:1.1rem">${esc(String(d.momento_local).replace("T", " "))}</div><div class="u">fecha y hora local</div><div class="e">cielo ${esc(d.cielo || "—")}</div></div>
+        <div class="cifra"><div class="v">${fmt(r.ucd_m2, 0)}</div><div class="u">µcd/m²</div></div>
+      </div>
+      <div class="explica"><b>En pocas palabras:</b> ${textoResumenManual(d)}</div>
+      </div><div class="barra-bortle">${barraBortle(d)}</div></div>
+      <div id="bloque-mapa"><h2>Ubicación</h2><div id="mapa-i"></div></div>
+      <div class="bloque"><h2>Contexto regional</h2><div id="mapa-ctx"></div></div>
+      <div class="bloque">${bloqueAportes(d, false)}${bloqueTendencia(d, true)}</div>
+    ${(d.advertencias || []).length ? `<h2>Control de calidad</h2><ul class="nota">${d.advertencias.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+      <h2>Método</h2><p class="nota">Fotómetro de mano ${esc(sen.modelo || "SQM-L")} nº ${esc(sen.serie || "")} apuntando al cenit (campo ≈20°).
+        Lecturas: ${d.lecturas.map((x) => fmt(x)).join(", ")} mag/arcsec². Al momento de la medición el Sol estaba a ${fmt(d.sol, 0)}° y la Luna a ${fmt(d.luna, 0)}°.
+        Una medición puntual describe el cielo de esa noche; la caracterización de un sitio requiere un fotómetro autónomo durante varias semanas.
+        Clases de Bortle según Martínez-Ledesma et al. (2019).</p>`;
+    mapasUbicacion("mapa-i", Number(st.lat), Number(st.lon), st.nombre, "mapa-ctx", d.viirs);
+    return;
+  }
+  if (d.tipo === "tass") {
+    const r = d.resumen;
+    main.innerHTML = cab + `
+      <div class="cifras"><div class="cifra"><div class="v">${fmt(r.mag_cenit)}</div><div class="u">mag/arcsec² en el cenit</div></div>
+      <div class="cifra"><div class="v">${fmt(r.rango[0])}</div><div class="u">punto más brillante del cielo</div></div>
+      <div class="cifra"><div class="v">${fmt(r.mag_media_cupula)}</div><div class="u">mediana de toda la cúpula</div></div></div>
+      <div class="explica">Barrido de todo el cielo visible con un fotómetro TASS el ${esc(d.momento)}. Los colores claros cerca del borde
+      del gráfico muestran domos de luz de poblaciones o luminarias en esa dirección.</div>
+      <h2>Ubicación</h2><div id="mapa-i"></div>
+      <h2>Mapa de brillo de la cúpula</h2><div class="grafico" id="g-polar"></div>
+      <h2>Direcciones más iluminadas (cerca del horizonte)</h2>
+      <table><tbody>${d.domos_horizonte.slice(0, 5).map((x) => `<tr><td>${x.az}°–${x.az + 30}° (${rumbo(x.az + 15)})</td><td class="num">${fmt(x.mag)} mag/arcsec²</td></tr>`).join("")}</tbody></table>
+      <h2>Método</h2><p class="nota">${esc(r.nota_banda)} Más información: ${esc(url)}</p>`;
+    mapasUbicacion("mapa-i", Number(st.lat), Number(st.lon), st.nombre);
+    graficoTass("g-polar", d, 480);
+    return;
+  }
+
+  const r = d.resumen || {}, p = d.periodo;
+  const resumenTexto = textoResumen(d);
+  main.innerHTML = cab + `
+    <div class="con-barra"><div>
+    <div class="cifras" style="grid-template-columns:repeat(2,1fr)">
+      <div class="cifra"><div class="v">${fmt(r.mpsas)}</div><div class="u">mag/arcsec²</div><div class="e">${nombreIndicador(r)}, noche despejada sin Luna (moda ${fmt(r.moda)})</div></div>
+      <div class="cifra"><div class="v">${r.bortle?.clase ?? "—"}</div><div class="u">Bortle (orientativo)</div><div class="e">${esc(r.bortle?.descripcion || "")}</div></div>
+      <div class="cifra"><div class="v">${r.cociente_artificial != null ? "+" + Math.round(r.cociente_artificial * 100) + " %" : "—"}</div><div class="u">sobre el cielo natural</div><div class="e">${fmt(r.ucd_m2, 0)} µcd/m²</div></div>
+      <div class="cifra"><div class="v">${r.noches_utiles ?? 0}</div><div class="u">noches útiles</div><div class="e">${fecha(p.desde_utc)} a ${fecha(p.hasta_utc)}</div></div>
+    </div>
+    <div class="explica"><b>En pocas palabras:</b> ${resumenTexto}</div>
+    </div><div class="barra-bortle">${barraBortle(d)}</div></div>
+    <div id="bloque-mapa"><h2>Ubicación</h2><div id="mapa-i"></div></div>
+    <div class="bloque"><h2>Contexto regional</h2><div id="mapa-ctx"></div></div>
+    <div class="bloque"><h2>Registro completo</h2>
+    <p class="nota">Línea roja: todas las lecturas (el eje está invertido: hacia abajo, cielo más oscuro). Puntos azules: lecturas útiles (despejado y sin Luna). Línea azul: altura de la Luna durante la noche. Línea punteada: valor representativo.</p>
+    <div class="grafico" id="g-serie"></div></div>
+    <h2>Brillo de cielo noche a noche</h2>
+    <p class="nota">Cada fila es una noche (17 h a 9 h). Azul oscuro: cielo oscuro. Las franjas claras diagonales son la Luna; las manchas, nubes.</p>
+    <div class="grafico" id="g-calor"></div>
+    <div class="dist-mes"><div><h2>Distribución de las lecturas</h2><div class="grafico" id="g-hist"></div></div>
+    <div>${d.mensual.length ? `<h2>Por mes</h2><table class="compacta"><thead><tr><th>Mes</th><th class="num">Envol.</th><th class="num">Moda</th><th class="num">p10–p90</th><th class="num">Noches</th></tr></thead><tbody>
+      ${d.mensual.map((x) => `<tr><td>${x.mes}</td><td class="num">${fmt(x.envolvente)}</td><td class="num">${fmt(x.moda)}</td><td class="num">${fmt(x.p10)}–${fmt(x.p90)}</td><td class="num">${x.noches}</td></tr>`).join("")}</tbody></table>` : ""}</div></div>
+    <div class="bloque">${bloqueAportes(d, false)}${bloqueTendencia(d, true)}</div>
+    ${(d.advertencias || []).length ? `<h2>Control de calidad</h2><ul class="nota">${d.advertencias.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+    ${metodo}`;
+  mapasUbicacion("mapa-i", Number(st.lat), Number(st.lon), st.nombre, "mapa-ctx", d.viirs);
+  graficoSerie("g-serie", d, 300); graficoCalor("g-calor", d, false, 260); graficoHistograma("g-hist", d, 230, true);
+})();
+</script>
+</body>
+</html>
